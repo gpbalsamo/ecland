@@ -1,0 +1,54 @@
+Test project /perm/pad/ecland-sparky/build-sp
+      Start 233: ecland_test_insitu_US-Ha1_1991-1996_sp
+ 1/20 Test #233: ecland_test_insitu_US-Ha1_1991-1996_sp .........   Passed   87.86 sec
+      Start 234: ecland_test_insitu_US-Ha1_1991-1996_dp
+ 2/20 Test #234: ecland_test_insitu_US-Ha1_1991-1996_dp .........   Passed   90.04 sec
+      Start 235: ecland_test_2D_EU-001_20220101-20220102_sp
+ 3/20 Test #235: ecland_test_2D_EU-001_20220101-20220102_sp .....   Passed   18.81 sec
+      Start 236: ecland_test_2D_EU-001_20220101-20220102_dp
+ 4/20 Test #236: ecland_test_2D_EU-001_20220101-20220102_dp .....   Passed   29.18 sec
+      Start 237: ecland_ifsbench_v1_EU_default_sp
+ 5/20 Test #237: ecland_ifsbench_v1_EU_default_sp ...............   Passed   93.32 sec
+      Start 238: ecland_ifsbench_v1_EU_multiprocess_sp
+ 6/20 Test #238: ecland_ifsbench_v1_EU_multiprocess_sp ..........   Passed   41.56 sec
+      Start 239: ecland_ifsbench_v1_EU_multithread_sp
+ 7/20 Test #239: ecland_ifsbench_v1_EU_multithread_sp ...........   Passed   33.47 sec
+      Start 240: ecland_ifsbench_v1_EU_multiprocess_thread_sp
+ 8/20 Test #240: ecland_ifsbench_v1_EU_multiprocess_thread_sp ...   Passed   20.32 sec
+      Start 241: ecland_ifsbench_v1_EU_centered_sp
+ 9/20 Test #241: ecland_ifsbench_v1_EU_centered_sp ..............   Passed   58.03 sec
+      Start 242: ecland_ifsbench_v1_EU_forward_sp
+10/20 Test #242: ecland_ifsbench_v1_EU_forward_sp ...............***Not Run (Disabled)   0.00 sec
+      Start 243: ecland_ifsbench_2d_gl_t21_cmf_sp
+11/20 Test #243: ecland_ifsbench_2d_gl_t21_cmf_sp ...............   Passed   49.91 sec
+      Start 244: ecland_ifsbench_2d_gl_t21_nocmf_sp
+12/20 Test #244: ecland_ifsbench_2d_gl_t21_nocmf_sp .............   Passed   23.24 sec
+      Start 245: ecland_ifsbench_v1_EU_default_dp
+13/20 Test #245: ecland_ifsbench_v1_EU_default_dp ...............   Passed   57.30 sec
+      Start 246: ecland_ifsbench_v1_EU_multiprocess_dp
+14/20 Test #246: ecland_ifsbench_v1_EU_multiprocess_dp ..........   Passed   54.72 sec
+      Start 247: ecland_ifsbench_v1_EU_multithread_dp
+15/20 Test #247: ecland_ifsbench_v1_EU_multithread_dp ...........   Passed   21.46 sec
+      Start 248: ecland_ifsbench_v1_EU_multiprocess_thread_dp
+16/20 Test #248: ecland_ifsbench_v1_EU_multiprocess_thread_dp ...   Passed   33.86 sec
+      Start 249: ecland_ifsbench_v1_EU_centered_dp
+17/20 Test #249: ecland_ifsbench_v1_EU_centered_dp ..............   Passed   45.04 sec
+      Start 250: ecland_ifsbench_v1_EU_forward_dp
+18/20 Test #250: ecland_ifsbench_v1_EU_forward_dp ...............***Not Run (Disabled)   0.00 sec
+      Start 251: ecland_ifsbench_2d_gl_t21_cmf_dp
+19/20 Test #251: ecland_ifsbench_2d_gl_t21_cmf_dp ...............   Passed   54.68 sec
+      Start 252: ecland_ifsbench_2d_gl_t21_nocmf_dp
+20/20 Test #252: ecland_ifsbench_2d_gl_t21_nocmf_dp .............   Passed   17.23 sec
+
+100% tests passed, 0 tests failed out of 18
+
+Label Time Summary:
+ecland    = 830.05 sec*proc (20 tests)
+script    = 830.05 sec*proc (20 tests)
+
+Total Test time (real) = 833.01 sec
+
+The following tests did not run:
+	242 - ecland_ifsbench_v1_EU_forward_sp (Disabled)
+	250 - ecland_ifsbench_v1_EU_forward_dp (Disabled)
+sp_exit=0

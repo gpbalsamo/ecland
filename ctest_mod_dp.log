@@ -1,0 +1,32 @@
+Test project /perm/pad/ecland-sparky/build
+      Start 232: ecland_test_insitu_US-Ha1_1991-1996_dp
+ 1/10 Test #232: ecland_test_insitu_US-Ha1_1991-1996_dp .........   Passed   75.38 sec
+      Start 233: ecland_test_2D_EU-001_20220101-20220102_dp
+ 2/10 Test #233: ecland_test_2D_EU-001_20220101-20220102_dp .....   Passed   41.84 sec
+      Start 234: ecland_ifsbench_v1_EU_default_dp
+ 3/10 Test #234: ecland_ifsbench_v1_EU_default_dp ...............   Passed   53.52 sec
+      Start 235: ecland_ifsbench_v1_EU_multiprocess_dp
+ 4/10 Test #235: ecland_ifsbench_v1_EU_multiprocess_dp ..........   Passed   55.63 sec
+      Start 236: ecland_ifsbench_v1_EU_multithread_dp
+ 5/10 Test #236: ecland_ifsbench_v1_EU_multithread_dp ...........   Passed   25.44 sec
+      Start 237: ecland_ifsbench_v1_EU_multiprocess_thread_dp
+ 6/10 Test #237: ecland_ifsbench_v1_EU_multiprocess_thread_dp ...   Passed   28.55 sec
+      Start 238: ecland_ifsbench_v1_EU_centered_dp
+ 7/10 Test #238: ecland_ifsbench_v1_EU_centered_dp ..............   Passed   46.01 sec
+      Start 239: ecland_ifsbench_v1_EU_forward_dp
+ 8/10 Test #239: ecland_ifsbench_v1_EU_forward_dp ...............***Not Run (Disabled)   0.00 sec
+      Start 240: ecland_ifsbench_2d_gl_t21_cmf_dp
+ 9/10 Test #240: ecland_ifsbench_2d_gl_t21_cmf_dp ...............   Passed   51.72 sec
+      Start 241: ecland_ifsbench_2d_gl_t21_nocmf_dp
+10/10 Test #241: ecland_ifsbench_2d_gl_t21_nocmf_dp .............   Passed   16.48 sec
+
+100% tests passed, 0 tests failed out of 9
+
+Label Time Summary:
+ecland    = 394.57 sec*proc (10 tests)
+script    = 394.57 sec*proc (10 tests)
+
+Total Test time (real) = 394.65 sec
+
+The following tests did not run:
+	239 - ecland_ifsbench_v1_EU_forward_dp (Disabled)
