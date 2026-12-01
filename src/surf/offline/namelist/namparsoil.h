@@ -30,5 +30,8 @@ NAMELIST/NAMPARSOIL/&
 ! * fuel-moisture/fuel-load reservoir chain (ported from IFS-source's sparky
 !   fire-danger prototype) -- see yos_soil.F90. Defaults to .FALSE. below
 !   (RDNML_SOIL), i.e. unset means plain baseline ecLand.
-& , LEFIRE
+& , LEFIRE&
+! * require field-based (not constant-fallback) initial fuel loads when
+!   LEFIRE is on -- see yos_soil.F90. Defaults to .FALSE. (RDNML_SOIL).
+& , LEFUELINIT
 !     ------------------------------------------------------------------

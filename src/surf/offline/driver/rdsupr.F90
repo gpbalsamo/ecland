@@ -25,6 +25,8 @@ USE NETCDF
 USE NETCDF_UTILS, ONLY: NCERROR
 USE BUFFER_UTILS, ONLY: UNPACK_BUFFER
 USE MPL_MODULE
+USE YOS_SURF  , ONLY : YSURF
+USE, INTRINSIC :: IEEE_ARITHMETIC, ONLY : IEEE_IS_NAN
 #ifdef DOC
 ! (C) Copyright 2000- ECMWF.
 !
@@ -111,6 +113,8 @@ INTEGER(KIND=JPIM)           :: ISP, IENP
 REAL(KIND=JPHOOK)              :: ZHOOK_HANDLE
 INTEGER(KIND=JPIM) :: IBLK
 INTEGER(KIND=JPIM) :: IST,IEND,IBL,IPROMA
+INTEGER(KIND=JPIM) :: IFUELMISS, IFUELBAD ! LEFIRE fuel-load init bookkeeping (rank 1)
+CHARACTER(LEN=40)  :: CLFUELMISS
 
 DATA ISTART2/1,1/
 DATA ISTART3/1,1,1/
@@ -320,6 +324,8 @@ NVARS2D=24
                       'DFMC_1   ','DFMC_10  ','DFMC_100 ','DFMC_1000',&
                       'LLFL     ','LWFL     ','DFFL     ','DWFL     ','PPR      '/)
 
+IFUELMISS=0
+CLFUELMISS=''
 DO IVAR=1,NVARS2D
   CVAR=TRIM(CVARS2D(IVAR))
   IF( MYPROC == 1 ) THEN
@@ -329,6 +335,31 @@ DO IVAR=1,NVARS2D
     ELSE
       CALL NCERROR( NF90_GET_VAR(NCID,NVARID,ZREALD,ISTART2,ICOUNT2),'READING '//CVAR)
     ENDIF
+!   LEFIRE fuel loads: record which are missing (they then take the constant
+!   compatibility fallback below), and make the ones that are present safe to
+!   integrate -- a NaN/negative/fill value (e.g. an un-masked ocean or ice
+!   point of a remapped dataset) would otherwise enter FUEL_MOD's total and
+!   never leave it. Such values are set to zero (no fuel) and counted.
+    SELECT CASE(CVAR)
+      CASE('LLFL','LWFL','DFFL','DWFL')
+        IF ( STATUS /= 0 ) THEN
+          IFUELMISS=IFUELMISS+1
+          CLFUELMISS=TRIM(CLFUELMISS)//' '//TRIM(CVAR)
+        ELSE
+          IFUELBAD=0
+          DO JL=1,SIZE(ZREALD)
+            IF (IEEE_IS_NAN(ZREALD(JL))) THEN
+              ZREALD(JL)=0.0_JPRB
+              IFUELBAD=IFUELBAD+1
+            ELSEIF (ZREALD(JL) < 0.0_JPRB .OR. ZREALD(JL) > 1.E4_JPRB) THEN
+              ZREALD(JL)=0.0_JPRB
+              IFUELBAD=IFUELBAD+1
+            ENDIF
+          ENDDO
+          IF (IFUELBAD > 0) WRITE(NULOUT,'(A,I10,A)') 'RDSUPR: WARNING '//TRIM(CVAR)//': ',IFUELBAD, &
+           & ' NaN/NEGATIVE/>1E4 KG M-2 VALUES SET TO 0'
+        ENDIF
+    END SELECT
   ENDIF
   SELECT CASE(CVAR)
     CASE('SWE')
@@ -454,7 +485,7 @@ DO IVAR=1,NVARS2D
       RECV_BUF = PACK(ZBUF(:),LMASK(ISP:IENP))
       CALL UNPACK_BUFFER(WTDNU0(:,:), RECV_BUF)
     CASE('DFMC_1')
-      ! LEFIRE: dead fuel moisture, 1h class -- cold-start default from sparky_fire_init_mod.F90
+      ! LEFIRE: dead fuel moisture, 1h class -- constant cold-start default if absent
       IF( MYPROC == 1 ) THEN
         IF ( STATUS /= 0 ) ZREALD(:) = 0.15_JPRB
       ENDIF
@@ -483,7 +514,7 @@ DO IVAR=1,NVARS2D
       RECV_BUF = PACK(ZBUF(:),LMASK(ISP:IENP))
       CALL UNPACK_BUFFER(DFMC1000NU0(:,:), RECV_BUF)
     CASE('LLFL')
-      ! LEFIRE: live leaf fuel load (kg m-2) -- cold-start default from sparky_fire_init_mod.F90
+      ! LEFIRE: live leaf fuel load (kg m-2) -- constant compatibility fallback if absent (see LEFUELINIT)
       IF( MYPROC == 1 ) THEN
         IF ( STATUS /= 0 ) ZREALD(:) = 10.0_JPRB
       ENDIF
@@ -532,6 +563,26 @@ DO IVAR=1,NVARS2D
   ENDIF
   CALL MPL_BARRIER()
 ENDDO
+
+!  LEFIRE: report how the fuel loads were initialised. A cold start from a
+!  soilinit without them (or a restart from a run without LEFIRE) gets the
+!  constant compatibility fallback LLFL=10, LWFL=DFFL=DWFL=0 kg m-2 -- one
+!  arbitrary total for every vegetated point -- which LEFUELINIT turns into
+!  an abort. A restart that carries them is used as is: nothing here ever
+!  overwrites a field that was read.
+IF ( MYPROC == 1 .AND. YSURF%YSOIL%LEFIRE ) THEN
+  IF ( IFUELMISS == 0 ) THEN
+    WRITE(NULOUT,'(A)') 'RDSUPR: LEFIRE FUEL LOADS LLFL/LWFL/DFFL/DWFL READ FROM INPUT FILE'
+  ELSE
+    WRITE(NULOUT,'(A)') 'RDSUPR: WARNING LEFIRE FUEL LOAD(S) MISSING FROM INPUT FILE:'//TRIM(CLFUELMISS)
+    WRITE(NULOUT,'(A)') 'RDSUPR: WARNING USING CONSTANT FALLBACK (LLFL=10, LWFL=DFFL=DWFL=0 KG M-2),'// &
+     & ' NOT A GEOGRAPHICAL FUEL STATE -- SEE tools/sparky_fuel_init'
+    IF ( YSURF%YSOIL%LEFUELINIT ) THEN
+      WRITE(NULOUT,'(A)') 'RDSUPR: LEFUELINIT=.TRUE. REQUIRES ALL FOUR FUEL LOADS IN SOILINIT/RESTART'
+      CALL ABOR1('RDSUPR: LEFUELINIT: FUEL LOADS MISSING FROM INPUT FILE')
+    ENDIF
+  ENDIF
+ENDIF
 
 !! Read snow ML fields
 IF (( LRSNML ) .AND. (.NOT. LECOLDSTART) ) THEN
