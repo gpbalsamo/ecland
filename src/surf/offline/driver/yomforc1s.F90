@@ -17,7 +17,7 @@ SAVE
 
 !     -----------------------------------------------
 
-INTEGER(KIND=JPIM), PARAMETER :: JPTYFC=12
+INTEGER(KIND=JPIM), PARAMETER :: JPTYFC=14
 
 REAL(KIND=JPRB),ALLOCATABLE,TARGET:: GFOR(:,:,:)
 REAL(KIND=JPRB),POINTER :: UFI(:,:)
@@ -32,6 +32,13 @@ REAL(KIND=JPRB),POINTER :: R30FI(:,:)
 REAL(KIND=JPRB),POINTER :: S30FI(:,:)
 REAL(KIND=JPRB),POINTER :: R30FI_C(:,:)
 REAL(KIND=JPRB),POINTER :: S30FI_C(:,:)
+! ecWAM coupling: optional wave-model Charnock parameters read from the wind
+! forcing file (variables "Charnock" and "CharnockHQ"). When absent, the
+! constants used before (0.018 / 0.006) are applied unchanged.
+REAL(KIND=JPRB),POINTER :: CHFI(:,:)
+REAL(KIND=JPRB),POINTER :: CHHQFI(:,:)
+LOGICAL :: LCHNKF   = .FALSE.
+LOGICAL :: LCHNKHQF = .FALSE.
 REAL(KIND=JPRD) :: DTIMFC                ! Forcing frequency 
 REAL(KIND=JPRD) :: RTSTFC                ! first step of loaded forcing ref. time 
 INTEGER(KIND=JPIM) :: NSTPFC

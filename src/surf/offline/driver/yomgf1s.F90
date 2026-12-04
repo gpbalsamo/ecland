@@ -71,6 +71,10 @@ REAL(KIND=JPRB),POINTER:: FLSRF(:,:)
 REAL(KIND=JPRB),POINTER:: FCRF(:,:)
 REAL(KIND=JPRB),POINTER:: FLSSF(:,:)
 REAL(KIND=JPRB),POINTER:: FCSF(:,:)
+! CHNK0, CHNKHQ0: Charnock for momentum and for heat/moisture at the current
+! step (from forcing when present, else the 0.018 / 0.006 constants)
+REAL(KIND=JPRB),POINTER:: CHNK0(:,:)
+REAL(KIND=JPRB),POINTER:: CHNKHQ0(:,:)
 
 REAL(KIND=JPRB) :: RALT , RZUV
 

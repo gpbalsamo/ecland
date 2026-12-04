@@ -3,7 +3,7 @@ SUBROUTINE SUFCDF
 USE YOMFORC1S, ONLY : JPSTPFC  ,UFI      ,VFI      ,TFI      ,&
      &            QFI      ,PSFI     ,SRFFI    ,TRFFI    ,R30FI    ,&
      &            S30FI    ,R30FI_C  ,S30FI_C  ,DTIMFC   ,RTSTFC   ,&
-     &            NSTPFC,DIMFORC, CO2FI
+     &            NSTPFC,DIMFORC, CO2FI, CHFI, CHHQFI, LCHNKF, LCHNKHQF
 USE YOMRIP   , ONLY : RTIMTR
 USE YOMCT01S , ONLY : NSTOP    ,NSTART
 USE YOMCST   , ONLY : RTT ,RDAY ,RG ,RETV, RLVTT, RLSTT, RMD, RMCO2
@@ -408,6 +408,51 @@ ELSE
   WRITE(NULOUT,*) " CONVECTIVE TP NOT PRESENT, SET TO 0. "
   R30FI_C(:,1:NSTPFC)=0.0_JPRB
   S30FI_C(:,1:NSTPFC)=0.0_JPRB
+ENDIF
+
+!* ecWAM coupling: optional wave-model Charnock parameters in the wind file.
+!  "Charnock" (momentum) and "CharnockHQ" (heat and moisture). When a variable
+!  is absent the constant used before this change is kept, and DTFORC passes
+!  that constant through without interpolation (bit-identical to before).
+LCHNKF=.FALSE.
+LCHNKHQF=.FALSE.
+NCID = NCOPN(CFORCU, NCNOWRIT, IERR)
+IF( IERR == 0 ) THEN
+  CALL NCINQ(NCID, IDUM1, NVARS, IDUM2, IDUM3, IERR)
+  DO IVAR=1,NVARS
+    CALL NCVINQ(NCID,IVAR,CNAME,IDUM1,IDUM2,&
+       &     IDUMAR,IDUM3,IERR)
+    IF(TRIM(CNAME).EQ.'Charnock')   LCHNKF=.TRUE.
+    IF(TRIM(CNAME).EQ.'CharnockHQ') LCHNKHQF=.TRUE.
+  ENDDO
+ENDIF
+CALL NCCLOS(NCID,IERR)
+
+IF (LCHNKF) THEN
+  CNAME='Charnock'
+  CALL RDFVAR(CFORCU,CNAME,CHFI)
+  WRITE(NULOUT,*) "ecWAM coupling: Charnock read from forcing, min/max ",&
+     & MINVAL(CHFI(:,1:NSTPFC)),MAXVAL(CHFI(:,1:NSTPFC))
+  IF (MINVAL(CHFI(:,1:NSTPFC)).LE.0.0_JPRB) THEN
+    WRITE(NULOUT,*) " CHARNOCK <= 0 IN FORCING, ABORT"
+    CALL ABOR1('SUFCDF: Charnock <= 0')
+  ENDIF
+ELSE
+  WRITE(NULOUT,*) " Charnock NOT PRESENT in forcing, constant 0.018 used"
+  CHFI(:,:)=0.018_JPRB
+ENDIF
+IF (LCHNKHQF) THEN
+  CNAME='CharnockHQ'
+  CALL RDFVAR(CFORCU,CNAME,CHHQFI)
+  WRITE(NULOUT,*) "ecWAM coupling: CharnockHQ read from forcing, min/max ",&
+     & MINVAL(CHHQFI(:,1:NSTPFC)),MAXVAL(CHHQFI(:,1:NSTPFC))
+  IF (MINVAL(CHHQFI(:,1:NSTPFC)).LE.0.0_JPRB) THEN
+    WRITE(NULOUT,*) " CHARNOCKHQ <= 0 IN FORCING, ABORT"
+    CALL ABOR1('SUFCDF: CharnockHQ <= 0')
+  ENDIF
+ELSE
+  WRITE(NULOUT,*) " CharnockHQ NOT PRESENT in forcing, constant 0.006 used"
+  CHHQFI(:,:)=0.006_JPRB
 ENDIF
 
 !Convert atmospheric CO2 from ppm to kg/kg
