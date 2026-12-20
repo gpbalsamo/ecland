@@ -112,6 +112,7 @@ list(APPEND offline_driver_src
     yomforc1s.F90
     yomgc1s.F90
     yomgdi1s.F90
+    yos_fire_diag_mod.F90
     yomgf1s.F90
     yomgp1s0.F90
     yomgp1s1.F90
