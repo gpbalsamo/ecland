@@ -1,4 +1,5 @@
 MODULE SRFGWRECHARGE_MOD
+IMPLICIT NONE
 CONTAINS
 SUBROUTINE SRFGWRECHARGE(KIDIA,KFDIA,KLON,KLEVS,&
  & PTSPHY,&
@@ -271,7 +272,6 @@ USE YOS_THF         , ONLY : RHOH2O
 !     documented limitation alongside the shallow-WTD exclusion above).
 !     ------------------------------------------------------------------
 
-IMPLICIT NONE
 
 ! Declaration of arguments
 

@@ -11,8 +11,8 @@
 !> of its own -- unlike the dead-fuel-moisture and fuel-load reservoirs, it is
 !> never read back, so it does not need the full prognostic-state/restart
 !> machinery those use (see yos_soil.F90's LEFIRE comment). This module is
-!> just a plain shared buffer from where CALLPAR1S computes it (LFMC_MOD) to
-!> where the diagnostic-output code (UPDDIAG) reads it for o_fire.nc.
+!> just a plain shared buffer from where CPG1S computes it (LFMC_MOD) to
+!> where the output code (WRTPCDF) reads it for o_fire.nc.
 
 MODULE YOS_FIRE_DIAG_MOD
 
