@@ -209,7 +209,7 @@ REAL(KIND=JPRB) :: Z_RHOH20, ZD, &
 REAL(KIND=JPRB), PARAMETER :: RZBEDROCK_MIN=1.0_JPRB ! floor for RDBEDROCK, see LEBEDROCKLIM below
 REAL(KIND=JPRD) :: ZDD, ZKD, ZSE, ZSEMAX, ZDMAX_D, ZSEMIN, ZDMIN_D, ZFMAX
 
-REAL(KIND=JPRB) :: ZFRK(KLEVS),ZWK(KLEVS),ZWMK(KLEVS)
+REAL(KIND=JPRB) :: ZFRK(KLEVS),ZWK(KLEVS),ZWMK(KLEVS),ZWPU(KLEVS)
 
 INTEGER(KIND=JPIM) :: KLEVS_WB,ILEVM1_WB
 
@@ -490,15 +490,15 @@ DO JL=KIDIA,KFDIA
         ZBWS=MAX(MIN(ZROEFF,0.5_JPRB),0.01_JPRB)
         ZB1=1.0_JPRB+ZBWS
         ZBM=1.0_JPRB/ZB1
-        ZWK(:)=MAX(0.0_JPRB,(PWSAM1M(JL,:)-RWPWPM3D(JL,:)))*(1.0_JPRB-ZF(JL,:))+RWPWPM3D(JL,:)
+! Wilting point weighted by urban cover like ZWSATM, so that the capacity always exceeds it.
+        ZWPU(:)=RWPWPM3D(JL,:)
+        IF ( LEURBAN ) ZWPU(:)=(1.0_JPRB-PCUR(JL))*RWPWPM3D(JL,:)+PCUR(JL)*RURBSRES
+        ZWK(:)=MAX(0.0_JPRB,(PWSAM1M(JL,:)-ZWPU(:)))*(1.0_JPRB-ZF(JL,:))+ZWPU(:)
         ZW=SUM(ZFRK(:)*ZWK(:)*RDAW(:))                              !Units m
 
-        ZWMK(:)=((ZWSATM-RWPWPM3D(JL,:))*(1.-ZF(JL,:))+RWPWPM3D(JL,:))
+        ZWMK(:)=((ZWSATM-ZWPU(:))*(1.-ZF(JL,:))+ZWPU(:))
 
-        IF ( LEURBAN ) THEN
-          ZWMK(:)=(((1.0_JPRB-PCUR(JL))*ZWSATM + PCUR(JL)*RURBSAT &
-           & -RWPWPM3D(JL,:))*(1.-ZF(JL,:))+RWPWPM3D(JL,:))
-        ENDIF
+! RURBSAT is already blended into ZWSATM above; blending it again would count it twice.
         ZWMAX=SUM(ZFRK(:)*ZWMK(:)*RDAW(:))                          !Units m
 
         ZCONW1=ZWMAX*ZB1
