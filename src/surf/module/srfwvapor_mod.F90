@@ -1,4 +1,5 @@
 MODULE SRFWVAPOR_MOD
+IMPLICIT NONE
 CONTAINS
 SUBROUTINE SRFWVAPOR(KIDIA,KFDIA,KLON,KLEVS,&
  & PTSPHY,&
@@ -104,7 +105,6 @@ USE SRFWVAPOR_COEF_MOD, ONLY : SRFWVAPOR_COEF
 !     feasibility study.  2026-08-28
 !     ------------------------------------------------------------------
 
-IMPLICIT NONE
 
 ! Declaration of arguments
 

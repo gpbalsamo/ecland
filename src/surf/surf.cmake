@@ -175,7 +175,6 @@ list( APPEND module_src
     yos_dim.F90
     yos_exc.F90
     yos_excs.F90
-    yos_fire_diag_mod.F90
     yos_flake.F90
     yos_lw.F90
     yos_mlm.F90

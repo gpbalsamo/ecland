@@ -1,4 +1,5 @@
 MODULE SRFWVAPOR_COEF_MOD
+IMPLICIT NONE
 CONTAINS
 SUBROUTINE SRFWVAPOR_COEF(PTHETA_A,PTHETA_B,PTEMP_A,PTEMP_B,PDZ,&
  & PWSAT_A,PWREST_A,PALPHA_A,PN_A,PM_A,&
@@ -78,7 +79,6 @@ USE YOS_THF   , ONLY : R2ES, R3LES, R4LES, R3IES, R4IES, R5LES, R5IES, RHOH2O
 !     feasibility study.  2026-08-28
 !     ------------------------------------------------------------------
 
-IMPLICIT NONE
 
 ! Declaration of arguments
 
