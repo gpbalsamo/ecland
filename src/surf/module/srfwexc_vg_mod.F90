@@ -197,7 +197,7 @@ REAL(KIND=JPRB) :: Z_RHOH20, ZD, &
  & ZWCONS, ZKMD, &
  & ZRSFL, ZROEFF, ZSIGOR, ZBWS, ZB1, ZBM, ZWMAX, ZWMIN, &
  & ZCONW1, ZLYEPS, ZLYSIC, ZVOL, ZROS, ZSUM, ZLIMRS, ZWSATM, ZWRESTM, ZWFAC_S, ZWK ,ZWMK, &
- & ZWPWP3D, ZWCAP3D
+ & ZWPWP3D, ZWCAP3D, ZWACT
 REAL(KIND=JPRD) :: ZDD, ZKD, ZSE, ZSEMAX, ZDMAX_D, ZSEMIN, ZDMIN_D
 
 REAL(KIND=JPRB) :: ZFRK(KLON,KLEVS)
@@ -414,11 +414,13 @@ DO JL=KIDIA,KFDIA
         ZB1=1.0_JPRB+ZBWS
         ZBM=1.0_JPRB/ZB1
         ZW=0.0_JPRB
+        ZWACT=0.0_JPRB
         ZWMAX=0.0_JPRB
         DO JK=1,KLEVS
           ZWK=MAX(0.0_JPRB,(PWSAM1M(JL,JK)-PSSDP3(JL,JK,SSDP3D_ID%NRWPWPM3D)))*&
            & (1.0_JPRB-ZF(JL,JK))+PSSDP3(JL,JK,SSDP3D_ID%NRWPWPM3D)
           ZW=ZW+ZFRK(JL,JK)*ZWK*RDAW(JK)                              !Units m
+          ZWACT=ZWACT+ZFRK(JL,JK)*PWSAM1M(JL,JK)*RDAW(JK)             !Units m
           ZWMK=((ZWSATM-PSSDP3(JL,JK,SSDP3D_ID%NRWPWPM3D))*(1.-ZF(JL,JK))+&
            & PSSDP3(JL,JK,SSDP3D_ID%NRWPWPM3D))
           IF ( LEURBAN ) THEN
@@ -430,7 +432,9 @@ DO JL=KIDIA,KFDIA
         ENDDO
 
         ZCONW1=ZWMAX*ZB1
-        ZLYEPS=MAX(0.0_JPRB,ZW-ZWMAX)                               !Units m
+!       Layers drier than the wilting point count as ZWPWP in ZW. Only water that is
+!       really in the soil can leave as excess over the capacity.
+        ZLYEPS=MAX(0.0_JPRB,MIN(ZW,ZWACT)-ZWMAX) !Units m
         ZLIMRS=-1.0_JPRB*ZLYEPS
         IF (ZLYEPS.GT.0.1_JPRB*ZWMAX) THEN
            ZLIMRS=0.0_JPRB
