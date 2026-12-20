@@ -12,7 +12,7 @@ USE YOMDPHY  , ONLY : NCSS, NGPP     ,NVPD     ,NGCC     ,NVSO     ,&
 USE YOMDIM1S , ONLY : NPROMA
 USE YOMLUN1S , ONLY : NULOUT   ,NULNAM
 USE YOMLOG1S , ONLY : CFOUT    ,NDIMCDF
-USE YOMFORC1S, ONLY : JPSTPFC
+USE YOMFORC1S, ONLY : JPSTPFC  ,NFORCWINDOW ,LFORCEOF
 USE YOEPHY   , ONLY : LEOCML   ,LEFLAKE  ,LEURBAN, LECTESSEL, LECLIM10D
 
 #ifdef DOC
@@ -94,7 +94,8 @@ NLEV=1		! number of atmospheric levels
 NVS0=3		! soil water, soil temp, ice temp
 NVS1=1            ! liquid soil water
 NVSG=4*NCSNEC+1		! (snow depth, temp, water,density)*NCSNEC + alb
-NVRS=2		! skin temp, skin depth
+NVRS=3		! skin temp, skin depth, water-table depth (LEGWRECHARGE)
+NVRS=NVRS+9	! LEFIRE: DFMC 1h/10h/100h/1000h, LLFL, LWFL, DFFL, DWFL, previous-rainfall flag
 NVLA=7          ! lake prognostic variable ! ENDUTRA 
 NVEG=3          ! lai, Biomstr, Biomstr2
 
@@ -137,8 +138,9 @@ NVSF=NVSF+1   ! include CO2type from climate files (C3/C4)
 NVSF=NVSF+8+9*NCOM      !KPP 
 NVSF=NVSF+1 ! +FWET
 NVSF=NVSF+1 ! add VFPBLOB - global gaussian reduced index 
-NVSF=NVSF+1 ! add MVFCLAKEF  lake + flood 
+NVSF=NVSF+2 ! add MVFCLAKEF MVFLDEPTHF lake + flood
 NVSF=NVSF+1 ! Include urban
+NVSF=NVSF+1 ! Include irrigation
 NVSF=NVSF+4 ! Include pavgpar + ISOP_EP + BVOCLAIL + BVOCLAIH
 NVSF=NVSF+1 ! Include land ice
 
@@ -173,6 +175,10 @@ NLAT=1
 NLON=1 
 JPSTPFC=150000 ! max forcing dimension (1d site)
 NDFORC=0    ! namelist forcing dimension
+NFORCWINDOW=0 ! 0 = load the whole NDFORC-length series (default, unchanged behaviour);
+              ! >0 = keep only this many forcing records resident at once, refilled
+              ! on demand by DTFORC -- see yomforc1s.F90/rdfvar.F90/reload_forc1s.F90.
+LFORCEOF=.FALSE.
 NCOOR=0		! selected grid point
 
 !*       4.  OpenMP
@@ -184,6 +190,7 @@ REWIND(NULNAM)
 READ(NULNAM,NAMDIM) 
 
 IF(NDFORC /= 0)JPSTPFC=NDFORC
+IF(NFORCWINDOW > 0 .AND. NFORCWINDOW < JPSTPFC) JPSTPFC=NFORCWINDOW ! windowed read: allocate only the window, not the whole series
 IF (NDIMCDF == 2)THEN
   NLALO=NLAT*NLON
 ELSE

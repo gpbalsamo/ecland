@@ -1,4 +1,5 @@
 MODULE SRFSN_LWIMP_MOD
+IMPLICIT NONE
 CONTAINS
 SUBROUTINE SRFSN_LWIMP(KIDIA  ,KFDIA  ,KLON   ,KTILES   ,LDLAND, PTMST,  &
  & PSSNM1M ,PTSNM1M ,PASNM1M ,PRSNM1M ,PTSAM1M,PTIAM1M,PHLICEM1M,     &
@@ -131,7 +132,6 @@ USE YOS_EXC  , ONLY : TEXC
 !     J. McNorton    24/08/2022     urban tile
 !     ------------------------------------------------------------------
 
-IMPLICIT NONE
 
 ! Declaration of arguments
 
@@ -320,14 +320,8 @@ DO JL=KIDIA,KFDIA
     ZLW(JL)=0.0_JPRB
     ZHFLUXPP(JL)=0._JPRB ! ONLY FOR DDH
   ELSE
-    ! Snow on land or ice: select bottom boundary condition
-    IF (LDLAND(JL)) THEN
-      ZSOILRES=1.0_JPRB/RVLAMSK_DESERT
-      ZTSURF=PTSAM1M(JL,1)
-    ELSE
-        ZSOILRES=1.0_JPRB/RVLAMSK_DESERT
-        ZTSURF=PTSAM1M(JL,1)
-    ENDIF
+    ZSOILRES=1.0_JPRB/RVLAMSK_DESERT
+    ZTSURF=PTSAM1M(JL,1)
 
 !           NET HEAT FLUX AT SNOW SURFACE; THIS IS MULTIPLIED 
 !           BY FRACTION BECAUSE EQUATIONS APPLY TO TOTAL SNOW MASS 
@@ -558,6 +552,11 @@ DO JL=KIDIA,KFDIA
     PDHTSS(JL,1,13)=PGSN(JL)
 ! Snow phase change energy
     PDHTSS(JL,1,14)=-RLMLT*PMSN(JL)
+! Zero the layers the single-layer scheme never fills.  The caller sizes
+! PDHTSS as (KLON,KLEVSN,...) with KLEVSN=NCSNEC regardless of LESNML
+! (cpg1s.F90:244), and PDHTSS is INTENT(OUT), so layers 2:KLEVSN would be
+! undefined.  upddiag.F90 sums slots 14 and 15 over the whole column.
+    PDHTSS(JL,2:,14:15)=0._JPRB
 
 ! Snow mass
     PDHSSS(JL,1,1)=PSSNM1M(JL)
@@ -575,11 +574,9 @@ ENDDO
 END ASSOCIATE
 IF (LHOOK) CALL DR_HOOK('SRFSN_LWINP_MOD:SRFSN_LWIMP',1,ZHOOK_HANDLE)
 
-
-CONTAINS 
+CONTAINS
 
 SUBROUTINE DDH_BUDGET
-IMPLICIT NONE
 REAL(KIND=JPRB) :: ZZTMP,ZZTMP1,ZZTMP2
 LOGICAL FIRSTCALL
 INTEGER TSTEP

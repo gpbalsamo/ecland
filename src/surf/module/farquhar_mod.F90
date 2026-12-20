@@ -7,7 +7,6 @@ MODULE FARQUHAR_MOD
   USE YOS_AGF,  ONLY : TAGF
   USE YOS_CST,  ONLY : TCST
 
-  USE SUFARQUHAR_MOD
 ! (C) Copyright 2005- ECMWF.
 !
 ! This software is licensed under the terms of the Apache Licence Version 2.0
@@ -22,7 +21,6 @@ MODULE FARQUHAR_MOD
      MODULE PROCEDURE  ARRHENIUS_FN, ARRHENIUS_MODIFIED_FN
   END INTERFACE
 
-
 CONTAINS
 
 !     --------------------------------------------------------------------------
@@ -30,7 +28,6 @@ CONTAINS
 !     --------------------------------------------------------------------------
 FUNCTION ARRHENIUS_FN (PTEMP,PREF_TEMP,PENERGY_ACT,YDAGF,YDCST) RESULT(ARRHENIUS_VAL)
 
-IMPLICIT NONE
 REAL(KIND=JPRB), INTENT(IN) :: PTEMP             ! temperature (K)
 REAL(KIND=JPRB), INTENT(IN) :: PREF_TEMP         ! temperature of reference (K)
 REAL(KIND=JPRB), INTENT(IN) :: PENERGY_ACT       ! Activation Energy (J mol-1)
@@ -435,6 +432,14 @@ DO JL=KIDIA,KFDIA
   ZASSIMTOT(JL) = 0._JPRB
   ZRDTOT(JL) = 0._JPRB
   ZLEAF_GS_TOP(JL) = 0._JPRB
+  ! Only assigned on the active-vegetation branch below (ZWATER_LIM at
+  ! ~line 601, ZJMAX25 at ~690/702/742), so without this they hold
+  ! uninitialised memory at every other point. Currently latent -- their
+  ! reads are guarded by the same condition as their writes -- but a probe
+  ! summing ZWATER_LIM, a 0-1 bounded factor, over ~1e5 points returned
+  ! ~1.3e25, i.e. raw memory. Initialise defensively.
+  ZWATER_LIM(JL) = 0._JPRB
+  ZJMAX25(JL) = 0._JPRB
 !  PGSMEAN(JL) = 0._JPRB
 
   ! Change units to hPa
@@ -448,7 +453,7 @@ DO JL=KIDIA,KFDIA
   ZVJ(JL)=0._JPRB
   LCALCULATE(JL) = .FALSE.
 
-  ICTYPE=1
+  ICTYPE(JL)=1
   IF (KCO2TYP(JL).EQ.4) THEN
       ICTYPE(JL)=2
   ENDIF

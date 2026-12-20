@@ -1,6 +1,6 @@
 SUBROUTINE RDFVAR(CFILE,CVAR,POUTPUT)
 
-USE YOMFORC1S, ONLY : JPSTPFC  , DTIMFC   ,RTSTFC   ,NSTPFC,DIMFORC
+USE YOMFORC1S, ONLY : JPSTPFC  , DTIMFC   ,RTSTFC   ,NSTPFC,DIMFORC,NFORCWINDOW,LFORCEOF
 USE YOMLUN1S , ONLY : NULOUT   ,NULNAM
 USE YOMDYN1S , ONLY : TSTEP
 USE YOMCT01S , ONLY : NSTOP    ,NSTART
@@ -205,21 +205,36 @@ IF ( ZZV  .NE. 0 ) THEN
    WRITE(*,*) ' Please check this carefully to avoid interpolation problems!!' 
 !    CALL ABOR1('in rdfvar')
 ENDIF
-!* find the number of steps to read 
-! ZTIMEN=ZTSTRT+(NSTOP-NSTART+1)*TSTEP
-ZTIMEN=ZTSTRT+(NSTOP-NSTART+1)*REAL(TSTEP, KIND=JPRD)
+!* find the number of steps to read
+! ZTIMEN must be the run's ABSOLUTE end time, independent of when this
+! routine is called -- needed so RDFVAR is safely re-callable mid-run for
+! a windowed refill (NFORCWINDOW>0), not just once at NSTART. The original
+! `ZTSTRT+(NSTOP-NSTART+1)*TSTEP` is only correct when called at NSTEP=
+! NSTART (ZTSTRT=RTIMST+NSTART*TSTEP there); called again later it would
+! overshoot by however much simulated time has already elapsed. Since
+! RTIMTR=RTIMST+TSTEP*(NSTEP+0.5) (see updtim1s.F90), the two formulas are
+! IDENTICAL at NSTEP=NSTART -- this is a call-time-independent rewrite of
+! the same target, not a behaviour change, when called once as before.
+ZTIMEN=RTIMST+REAL(NSTOP+1, KIND=JPRD)*REAL(TSTEP, KIND=JPRD)
 ! print*,'NSTOP,NSTART,IRDST,ZTIMEN',NSTOP,NSTART,IRDST,ZTIMEN
 DO JT=IRDST,NITIM
   INSTFC=JT-IRDST+1
   ZFCEN=RTSTFC+DTIMFC*INSTFC
 !   print*,'zz',JT,INSTFC,ZFCEN
   IF(ZFCEN.GT.ZTIMEN) EXIT
+  ! Windowed read: stop at buffer capacity too, not just at the run's end --
+  ! a no-op when JPSTPFC==NDFORC (window disabled), since ZTIMEN is reached
+  ! first in that case exactly as before.
+  IF(INSTFC.GE.JPSTPFC) EXIT
 ENDDO
 NSTPFC=INSTFC
 
-!* check if forcing is available since model run start 
+!* check if forcing is available since model run start -- only a real error
+! if we stopped because the FILE ran out of records (IRDST+NSTPFC-1>=NITIM),
+! not merely because this (possibly partial, windowed) read filled its
+! buffer with more file data still to come on a later refill.
 ZFCEN=RTSTFC+DTIMFC*(NSTPFC-1)
-IF (ZFCEN+TSTEP.LT.ZTIMEN) THEN
+IF (ZFCEN+TSTEP.LT.ZTIMEN .AND. (IRDST+NSTPFC-1).GE.NITIM) THEN
   WRITE(NULOUT,*) " STOP IN ROUTINE SUFCDF"
   WRITE(NULOUT,*) " RUN ENDS LATER THAN FORCING DATA"
   WRITE(NULOUT,*) ' RUN BETWEEN ',ZTSTRT,' AND ',ZTIMEN
@@ -232,6 +247,15 @@ IF(NSTPFC.GT.JPSTPFC)THEN
   WRITE(*,*)'NSTPFC=',NSTPFC,'JPSTPFC=',JPSTPFC
   CALL ABOR1('RDFVAR')
 ENDIF
+
+! Windowed read: latch "no more file records" here, where NITIM is actually
+! known. This must test the FILE's end (the loaded window already reaches
+! the last record), NOT whether RTSTFC happened to advance on this refill.
+! Those are different conditions: with a small NFORCWINDOW the start record
+! computed above can legitimately repeat for a few refills while the model
+! is still inside the first record, and treating that as end-of-file stops
+! all further refills and walks the index math off the end of the buffer.
+IF (NFORCWINDOW > 0 .AND. (IRDST+NSTPFC-1) >= NITIM) LFORCEOF=.TRUE.
 
 WRITE(NULOUT,*) 'Forcing start-model start,Forcing end - model start,model end - model start (seconds since..):'
 WRITE(NULOUT,*)RTSTFC-ZTSTRT,ZFCEN-ZTSTRT,ZTIMEN-ZTSTRT

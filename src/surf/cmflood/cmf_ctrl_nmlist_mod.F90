@@ -196,7 +196,7 @@ IF( CDIMINFO/="NONE" )THEN
   READ(TMPNAM,*) NYIN
   READ(TMPNAM,*) INPN
   READ(TMPNAM,*) 
-  IF( LGRIDMAP )THEN
+  IF( LGRIDMAP ) THEN  ! will be overwritten in ctrl_maps_mod:READ_MAP_CDF if LMAPCDF is true
     READ(TMPNAM,*) WEST
     READ(TMPNAM,*) EAST
     READ(TMPNAM,*) NORTH
@@ -302,11 +302,13 @@ IF ( MOD( INT(DTIN), INT(DT) )/=0 ) THEN
   STOP 9
 ENDIF
 
-IF ( LSEALEV .and. MOD( INT(DTSL), INT(DT) )/=0 ) THEN
-  WRITE(LOGNAM,*) "DTSL, DT= ", DTIN, DT
-  WRITE(LOGNAM,*) "DTSL should be multiple of DT"
-  WRITE(LOGNAM,*) "stop"
-  STOP 9
+IF ( LSEALEV ) THEN
+  IF ( MOD( INT(DTSL), INT(DT) )/=0 ) THEN
+    WRITE(LOGNAM,*) "DTSL, DT= ", DTIN, DT
+    WRITE(LOGNAM,*) "DTSL should be multiple of DT"
+    WRITE(LOGNAM,*) "stop"
+    STOP 9
+  ENDIF
 ENDIF
 
 !*** 2. check for physics options

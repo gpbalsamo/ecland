@@ -8,11 +8,13 @@
 
 
 if(CMAKE_Fortran_COMPILER_ID MATCHES "Cray")
+  set(autopromote_flags   "-sreal64")
   set(checkbounds_flags   "-Rb")
   set(fpe_flags           "-Ktrap=fp")
   set(initsnan_flags      "-ei")
 
 elseif(CMAKE_Fortran_COMPILER_ID MATCHES "GNU")
+  set(autopromote_flags   "-fdefault-real-8;-fdefault-double-8")
   set(linelength_flags    "-ffree-line-length-none")
   set(checkbounds_flags   "-fcheck=bounds")
   set(fpe_flags           "-ffpe-trap=invalid,zero,overflow")
@@ -25,6 +27,7 @@ elseif(CMAKE_Fortran_COMPILER_ID MATCHES "GNU")
   set(fpmodel_flags       "-ffp-contract=off")
 
 elseif(CMAKE_Fortran_COMPILER_ID MATCHES "Intel")
+  set(autopromote_flags   "-real-size;64")
   set(checkbounds_flags   "-check bounds")
   set(initsnan_flags      "-init=snan")
   set(fpe_flags           "-fpe0")
@@ -40,11 +43,19 @@ elseif(CMAKE_Fortran_COMPILER_ID MATCHES "Intel")
   ecbuild_add_fortran_flags( "-diag-disable=7713" NAME unused_statement_function_remark )
 
 elseif(CMAKE_Fortran_COMPILER_ID MATCHES "PGI|NVHPC")
+  set(autopromote_flags   "-r8")
   set(endian_flags        "-Mbyteswapio")
   set(checkbounds_flags   "-Mbounds")
   set(fpe_flags           "-Ktrap=fp")
-  set(initsnan_flags      "-Minit-real=snan")
   set(optimization_flags  "-g -O3 -fast")
+
+  if( HAVE_ACC )
+    # NVHPC lowers -Minit-real=snan initialization of local real arrays to
+    # __c_mset8 calls, which are rejected inside OpenACC device routines.
+    set(initsnan_flags      "")
+  else()
+    set(initsnan_flags      "-Minit-real=snan")
+  endif()
 
   # Needed to guarantee matching test results with Debug build
   set(fpmodel_flags       "-Kieee")
@@ -54,6 +65,7 @@ elseif(CMAKE_Fortran_COMPILER_ID STREQUAL "Flang")
   set(fpe_flags           "-ffp-exception-behavior=strict")
 
 elseif(CMAKE_Fortran_COMPILER_ID MATCHES "LLVMFlang")
+  set(autopromote_flags   "-fdefault-real-8")
   # Needed to guarantee matching test results with Debug build
   set(fpmodel_flags       "-ffp-contract=off")
 
@@ -62,9 +74,13 @@ endif()
 # The IFS enables fpe trapping even for optimised builds, we do the same here for consistency
 # Except for NVHPC SP builds. This can be revisited for 26.1 and newer, which has fixes
 # for the spurious fpe false positives we suffer from here.
-if(DEFINED fpe_flags AND NOT (CMAKE_Fortran_COMPILER_ID MATCHES "PGI|NVHPC" AND HAVE_sp) )
-  if(NOT "${${PNAME}_Fortran_FLAGS}" MATCHES ${fpe_flags})
-    set( ${PNAME}_Fortran_FLAGS "${${PNAME}_Fortran_FLAGS} ${fpe_flags}" )
+if(CMAKE_Fortran_COMPILER_ID MATCHES "PGI|NVHPC" AND HAVE_sp)
+  ecbuild_remove_fortran_flags("-Ktrap=fp" NAME fpe PROJECT)
+else()
+  if(DEFINED fpe_flags)
+    if(NOT "${${PNAME}_Fortran_FLAGS}" MATCHES ${fpe_flags})
+      ecbuild_add_fortran_flags("${fpe_flags}" NAME fpe PROJECT)
+    endif()
   endif()
 endif()
 

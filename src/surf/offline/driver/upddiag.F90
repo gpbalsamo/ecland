@@ -126,6 +126,7 @@ SUBROUTINE UPDDIAG( &
 USE PARKIND1  ,ONLY : JPIM     ,JPRB
 USE YOETHF   , ONLY : RHOH2O
 USE YOESOIL1S, ONLY : RDAW
+USE YOS_SURF , ONLY : YSURF
 USE YOMGPD1S , ONLY : VDIEWSS  ,VDINSSS  ,VDISSHF
 USE YOMGDI1S , ONLY : D1STISRD ,D1STISRU ,D1STITRD ,D1STITRU ,&
             &D1STIH   ,D1STILE  ,D1STIGFL ,D1STII   ,D1STIEVAP,&
@@ -160,6 +161,7 @@ USE YOMGDI1S , ONLY : D1STISRD ,D1STISRU ,D1STITRD ,D1STITRU ,&
             &D1SSDS   ,D1SWLDS  ,&
             &D1SLSRF  ,D1SCRF   ,D1SLSSF  ,D1SCSF   ,&
             &D1STE    ,D1STRO   ,D1STSRO  ,D1SMLT  ,&
+            &D1STIRRFLX,D1SGWREC,D1SGWCAP,D1SDELAQ,D1SSNFIRN,&
             &D1SSDSSL,&
             &D1SVTRC  ,D1SVTRA ,&
             &D1T2M    ,D1D2M,&
@@ -266,7 +268,12 @@ D1STNSRU(KIDIA:KFDIA,IBL) = PDDHS%PDHTSS(KIDIA:KFDIA,1,8)
 D1STNTRD(KIDIA:KFDIA,IBL) = PDDHS%PDHTSS(KIDIA:KFDIA,1,9)
 D1STNTRU(KIDIA:KFDIA,IBL) = PDDHS%PDHTSS(KIDIA:KFDIA,1,10)
 D1STNGFL(KIDIA:KFDIA,IBL) = PDDHS%PDHTSS(KIDIA:KFDIA,1,13)
-D1STNM(KIDIA:KFDIA,IBL)   = PDDHS%PDHTSS(KIDIA:KFDIA,1,14)
+! Qfsn: snow phase-change energy, summed over all KLEVSN snow layers. The
+! multi-layer scheme melts and refreezes in every layer (srfsn_webal_mod.F90
+! runs the phase-change loop over 1:KLACT), so layer 1 alone was a fraction of
+! the pack's phase-change energy -- measured at roughly a ninth of it over a
+! global day. The single-layer schemes fill layer 1 only and zero the rest.
+D1STNM(KIDIA:KFDIA,IBL)   = SUM(PDDHS%PDHTSS(KIDIA:KFDIA,1:KLEVSN,14),DIM=2)
 D1HFLUXRF(KIDIA:KFDIA,IBL) = 0._JPRB ! PDHTSS(KIDIA:KFDIA,1,16) Not available in surf
 
 ! Soil energy fluxes
@@ -405,10 +412,61 @@ IF (KTILES > 9) THEN
 ENDIF
 D1SALB(KIDIA:KFDIA,IBL) = PCLIM%PALB(KIDIA:KFDIA)
 D1SVEGEV(KIDIA:KFDIA,IBL) = 0._JPRB ! not used
-D1SDSH(KIDIA:KFDIA,IBL) = 0._JPRB ! DelSoilHeat of skin layer (0)
-D1STNDH(KIDIA:KFDIA,IBL) = PDDHS%PDHTSS(KIDIA:KFDIA,1,15)     ! DelColdCont
+! DelSoilHeat: soil heat content change, summed over all KLEVS soil layers.
+! PDHTTS(:,JK,15) is RRCSOIL*RDAT(JK)*(T_new-T_old)/PTMST per layer
+! (srft_mod.F90:411) -- W m-2, the same form the snow analogue PDHTSS(:,:,15)
+! has, which D1STNDH (DelColdCont) sums below. NDHFTTS's own
+! comment in sucdh1s.F90:89 already names its last flux "soil heat content
+! change", so slot 15 was reserved for this and simply never wired up.
+! No PTSPHY factor: GDIAUX1S bucket 2 accumulates TSTEP*bucket 1 generically
+! (cpg1s.F90:319) and wrtdcdf writes that bucket, same as for DelColdCont.
+! Soil fusion is NOT double-counted here -- that is index 12, summed over
+! layers and written separately as Qf (wrtdcdf.F90:597):
+!   index 15 =  RRCSOIL*RDAT*dT/dt            -> DelSoilHeat (this line)
+!   index 12 = -(PCTSA-RRCSOIL)*RDAT*dT/dt    -> Qf
+! so 15 - 12 = PCTSA*RDAT*dT/dt, the full storage change -- which is exactly
+! what the offline budget reconstructs, since it ADDS Qf and SUBTRACTS
+! DelSoilHeat.
+!
+! CAVEAT for anyone touching the soil solver: index 15 differences ZTSA, the
+! tridiagonal solution, against PTSAM1M, whereas the new temperature is
+! PTSA = PTSAM1M*(1-1/RSIMP) + ZTSA (srft_mod.F90:349). These agree only
+! because RSIMP = 1 (sussoil_mod.F90:493). A different RSIMP would silently
+! make this term wrong -- and PTSDFL (srft_mod.F90:338) with it.
+!
+! This was hardcoded to 0 with the comment "DelSoilHeat of skin layer (0)".
+! GDIAUX1S's third dimension is the accumulation bucket, not a level
+! (I3D=2, sugdi1s.F90:178), so no per-layer value could ever have reached the
+! output: DelSoilHeat was identically zero at every land point in every run,
+! while still being written to o_efl.nc with a long name and units J m-2 -- a
+! silent zero that reads as a measured term worth nothing, and it left the
+! offline energy budget missing its main storage term.
+D1SDSH(KIDIA:KFDIA,IBL) = SUM(PDDHS%PDHTTS(KIDIA:KFDIA,1:KLEVS,15),DIM=2)
+! DelColdCont: snow heat content change, summed over all KLEVSN snow layers,
+! for the same reason as DelSoilHeat above -- the storage term of a reservoir
+! is the whole reservoir's. Reading layer 1 alone gave the top layer of five,
+! which carries the diurnal swing and almost none of the heat capacity: over a
+! global day it integrated to -376 EJ where the column change is +27 EJ, and
+! the hourly values reached 10% of the entire global snowpack's cold content.
+! Also fixed, in srfsn_webal_mod.F90: that slot was C*dT in J m-2 under
+! LESNML, not a flux, so it arrived here a further factor PTMST too large.
+D1STNDH(KIDIA:KFDIA,IBL) = SUM(PDDHS%PDHTSS(KIDIA:KFDIA,1:KLEVSN,15),DIM=2)
 
-D1SSDS(KIDIA:KFDIA,IBL)=PTSPHY*PSURF%PSNSE1(KIDIA:KFDIA,1)
+! Sum over all KLEVSN snow layers, not just layer 1 -- PSNSE1 is documented
+! as MULTI-LAYER snow mass per unit surface (already kg/m2/s, no depth
+! weighting needed, unlike D1SWDS's soil DOT_PRODUCT with RDAW above).
+! Reading only layer 1 made DelSWE track that one layer's tendency
+! instead of the total snowpack's: correct while snow sits in a single
+! layer, but the multi-layer scheme periodically redistributes mass
+! between layers as the pack accumulates/consolidates/melts, and layer
+! 1's tendency alone can then swing tens of mm away from the true total
+! change -- even opposite in sign -- while the total itself moves
+! smoothly. Measured at US-GLE/CA-Qfo: reported DelSWE vs the actual
+! SWE(t)-SWE(t-1) diverging by 25-37mm at scattered single timesteps,
+! concentrated in the accumulation/melt season when redistribution is
+! most active, with SWEML confirming the true multi-layer state moves
+! smoothly through exactly these steps.
+D1SSDS(KIDIA:KFDIA,IBL)=PTSPHY*SUM(PSURF%PSNSE1(KIDIA:KFDIA,1:KLEVSN),DIM=2)
 D1SWLDS(KIDIA:KFDIA,IBL)=PTSPHY*PSURF%PWLE1(KIDIA:KFDIA)
 !write(6,*) 'delint',D1SWLDS
 
@@ -421,6 +479,19 @@ D1STE(KIDIA:KFDIA,IBL)   =  PFLUX%PDIFTQ(KIDIA:KFDIA,KLEV)
 D1STSRO(KIDIA:KFDIA,IBL) =  PFLUX%PFWRO1(KIDIA:KFDIA)
 D1STRO(KIDIA:KFDIA,IBL)  =  PFLUX%PFWRO1(KIDIA:KFDIA) + PFLUX%PFWROD(KIDIA:KFDIA)
 D1SMLT(KIDIA:KFDIA,IBL)  =  PFLUX%PFWMLT(KIDIA:KFDIA)
+D1STIRRFLX(KIDIA:KFDIA,IBL) = PFLUX%PIRFL(KIDIA:KFDIA)
+! Aquifer exchange (LEGWRECHARGE; all zero when it is off). PGWREC and PGWCAP are
+! the two opposing fluxes; D1SDELAQ is the resulting storage change, taken from the
+! CLAMPED water-table tendency so it reflects what the aquifer actually gained --
+! (PGWREC-PGWCAP)*dt minus D1SDELAQ is therefore the water lost to the RGWTD_MIN /
+! RDBEDROCK clamps, which is otherwise invisible.
+! Snow-to-firn conversion over glaciers: mass the permanent-snow cap removes.
+! Zero everywhere the cap is not reached, i.e. almost everywhere.
+D1SSNFIRN(KIDIA:KFDIA,IBL) = PFLUX%PSNFIRN(KIDIA:KFDIA)
+D1SGWREC(KIDIA:KFDIA,IBL) = PFLUX%PGWREC(KIDIA:KFDIA)
+D1SGWCAP(KIDIA:KFDIA,IBL) = PFLUX%PGWCAP(KIDIA:KFDIA)
+D1SDELAQ(KIDIA:KFDIA,IBL) = -PTSPHY*RHOH2O*YSURF%YSOIL%RGWSPECYIELD &
+                          & *PSURF%PWTDE1(KIDIA:KFDIA)
 
 ! Screen level
 D1T2M(KIDIA:KFDIA,IBL) = PSURF%GSD%PT2M(KIDIA:KFDIA)

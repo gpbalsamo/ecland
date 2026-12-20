@@ -5,7 +5,8 @@ USE YOMHOOK   ,ONLY : LHOOK    ,DR_HOOK, JPHOOK
 USE YOMFORC1S, ONLY : UFI      ,VFI      ,TFI      ,QFI      ,&
             &PSFI     ,SRFFI    ,TRFFI    ,R30FI    ,S30FI    ,&
             &R30FI_C  ,S30FI_C  ,&
-            &DTIMFC   ,RTSTFC   ,NSTPFC, CO2FI, CHFI, CHHQFI, LCHNKF, LCHNKHQF
+            &DTIMFC   ,RTSTFC   ,NSTPFC, CO2FI, NFORCWINDOW, LFORCEOF, &
+            &CHFI, CHHQFI, LCHNKF, LCHNKHQF
 USE YOMRIP   , ONLY : RTIMTR   ,RTIMST, NSSSSS
 USE YOMLUN1S , ONLY : NULOUT
 USE YOMDYN1S , ONLY : NSTEP    ,TSTEP    ,NACCTYPE,LPREINT,LSWINT,LFLXINT
@@ -129,8 +130,30 @@ INTEGER(KIND=JPIM) :: IST,IEND,IPROMA,IBL
 REAL(KIND=JPHOOK) :: ZHOOK_HANDLE
 
 #include "fctast.h"
+#include "reload_forc1s.intfb.h"
 
 IF (LHOOK) CALL DR_HOOK('DTFORC',0,ZHOOK_HANDLE)
+
+! Windowed forcing refill (NFORCWINDOW>0 only -- see yomforc1s.F90's own
+! comment; NFORCWINDOW=0, the default, never enters this branch, so
+! nothing below changes behaviour for any run that doesn't set it). Must
+! run before ANY of the index math further down touches a forcing array --
+! that includes the LSWINT solar-angle block just below, which reads
+! SRFFI directly. Refill early enough to cover the largest lookahead any
+! of those index calculations uses (+2 records, the LPREINT 3-consecutive-
+! step scheme's IFF3=IFF1+2) plus one record of margin.
+IF (NFORCWINDOW > 0 .AND. .NOT.LFORCEOF) THEN
+  ZTIMCUR=RTIMST+REAL(NSTEP,KIND=JPRD)*REAL(TSTEP,KIND=JPRD)
+  IF ( (ZTIMCUR-RTSTFC)/DTIMFC + 1.0_JPRD + 3.0_JPRD > REAL(NSTPFC,KIND=JPRD) ) THEN
+    ! RELOAD_FORC1S -> RDFVAR latches LFORCEOF itself once the loaded window
+    ! reaches the file's last record, so that the existing NSTPFC-boundary
+    ! clamps below carry the final record through to the end of the run
+    ! instead of this guard re-reading the same tail every step. Do NOT
+    ! infer end-of-file here from RTSTFC failing to advance: the start
+    ! record can legitimately repeat while the model is still inside it.
+    CALL RELOAD_FORC1S
+  ENDIF
+ENDIF
 
 IF ( LSWINT ) THEN
     Z_PI=2.0_JPRD*ASIN(1.0_JPRD)

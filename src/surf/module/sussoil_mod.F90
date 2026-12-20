@@ -1,13 +1,15 @@
 MODULE SUSSOIL_MOD
+IMPLICIT NONE
 CONTAINS
-SUBROUTINE SUSSOIL(PTHRFRTI,LD_LEVGEN,LD_LESSRO,LD_LESN09,LD_LESNML,LD_LESNICE,PNSNMLWS,&
+SUBROUTINE SUSSOIL(PTHRFRTI,LD_LEVGEN,LD_LESSRO,LD_LEIRRIGATION,&
+ & LD_LESN09,LD_LESNML,LD_LESNICE,PNSNMLWS,&
  & YDDIM,YDCST,YDSOIL,PRALFMINPSN,PRCIMIN)
 USE PARKIND1  , ONLY : JPIM, JPRB, JPRD
 USE YOMHOOK   , ONLY : LHOOK, DR_HOOK, JPHOOK
 USE YOS_DIM   , ONLY : TDIM, JPTEXT
 USE YOS_CST   , ONLY : TCST
 USE YOS_SOIL  , ONLY : TSOIL
-USE CPTAVE_MOD
+USE CPTAVE_MOD, ONLY : CPTAVE
 
 ! (C) Copyright 1989- ECMWF.
 !
@@ -62,18 +64,18 @@ USE CPTAVE_MOD
 !     R. Hogan             26-02-2019  Revert "compensation for albedo correction" (led to snow overestimate)
 !     R. Hogan             07-03-2019  Permanent-snow albedo RALFMINPSN no longer hard coded
 !     I. Ayan-Miguez (BSC) Oct 2023:   Move derived spatially distributed parameters to surf/module/susdp_deriv_ctl_mod.F90 routine
-
+!     G. Balsamo   ECMWF   11-11-2025  Include irrigation
 
 !     ------------------------------------------------------------------
 
 
-IMPLICIT NONE
 
 ! Declaration of arguments
 
 REAL(KIND=JPRB)   ,INTENT(IN)    :: PTHRFRTI
 LOGICAL           ,INTENT(IN)    :: LD_LEVGEN
 LOGICAL           ,INTENT(IN)    :: LD_LESSRO
+LOGICAL           ,INTENT(IN)    :: LD_LEIRRIGATION
 LOGICAL           ,INTENT(IN)    :: LD_LESN09
 LOGICAL           ,INTENT(IN)    :: LD_LESNML
 LOGICAL           ,INTENT(IN)    :: LD_LESNICE
@@ -102,7 +104,7 @@ IF (LHOOK) CALL DR_HOOK('SUSSOIL_MOD:SUSSOIL',0,ZHOOK_HANDLE)
 ASSOCIATE(RPI=>YDCST%RPI, RTT=>YDCST%RTT, &
  & NCSS=>YDDIM%NCSS,NCSNEC=>YDDIM%NCSNEC, &
  & LESN09=>YDSOIL%LESN09, LESNML=>YDSOIL%LESNML, LESNICE=>YDSOIL%LESNICE, &
- & NLEVSN=>YDSOIL%NLEVSN, LESSRO=>YDSOIL%LESSRO, LEVGEN=>YDSOIL%LEVGEN, &
+ & NLEVSN=>YDSOIL%NLEVSN, LESSRO=>YDSOIL%LESSRO, LEVGEN=>YDSOIL%LEVGEN, LEIRRIGATION=>YDSOIL%LEIRRIGATION, &
  & NSOTY=>YDSOIL%NSOTY, RALFMINPSN=>YDSOIL%RALFMINPSN, & 
  & RCIMIN=>YDSOIL%RCIMIN, RCONDSICE=>YDSOIL%RCONDSICE, RCWPSIS=>YDSOIL%RCWPSIS, &
  & RDFSICE=>YDSOIL%RDFSICE, RFRSMALL=>YDSOIL%RFRSMALL, &
@@ -130,35 +132,37 @@ RQSNCR =1.0_JPRB/RQSNCRINV
 
 LEVGEN=LD_LEVGEN
 LESSRO=LD_LESSRO
+LEIRRIGATION=LD_LEIRRIGATION
 
-! Prototype additive soil water-vapour flux (see SRFWVAPOR_MOD): off by
-! default, not yet threaded through the namelist -- flip to .TRUE. here
-! to build the "ecLand + vapour term" test configuration.
-YDSOIL%LEVAPSOIL=.TRUE.
+! Prototype additive soil water-vapour flux (see SRFWVAPOR_MOD). Switch is
+! LEWVFLUX, namelist-set via NAMPARSOIL (RDNML_SOIL -> TMP_SURF ->
+! SUSSURF_PARAMS -> YDSOIL, all ahead of this call) -- do NOT assign
+! YDSOIL%LEWVFLUX here, SUSSURF_PARAMS already has and this call runs after
+! it. Defaults to .FALSE. (plain baseline ecLand) if unset in the namelist.
 
 ! Prototype: floor the VG hydraulic conductivity/diffusivity lookup at
-! wilting point instead of residual moisture (see SRFWEXC_VG) -- flip to
-! .TRUE. here to build the "ecLand + wilting-point floor" test
-! configuration. Independent of LEVAPSOIL above -- test separately first.
-YDSOIL%LEWPFLOOR=.TRUE.
+! wilting point instead of residual moisture (see SRFWEXC_VG). Switch is
+! LEWPFLOOR, namelist-set the same way as LEWVFLUX above -- independent of
+! it, test separately first. Defaults to .FALSE.
 
 ! Prototype: floor the frozen-fraction hydraulic conductivity at the same
 ! wilting-point value as LEWPFLOOR, instead of letting it blend to zero as
-! ice fraction -> 1 (see SRFWEXC_VG, the LLFREEZ blocks). Independent of
-! LEWPFLOOR/LEVAPSOIL above -- test separately first.
-YDSOIL%LEFRZFLOOR=.TRUE.
+! ice fraction -> 1 (see SRFWEXC_VG, the LLFREEZ blocks). Switch is
+! LEFRZFLOOR, namelist-set the same way -- independent of LEWPFLOOR/
+! LEWVFLUX above, test separately first. Defaults to .FALSE.
 
 ! Prototype: replace the default Zeng et al. (1998) double-exponential root
 ! fraction with the Stevens et al. (2020) uniform-to-RDMAXROOT one (see
-! SUSDP_DFLT_CTL). Independent of the switches above -- test separately
-! first. RDMAXROOT<=0 means "auto": each point/canopy layer gets its own
-! rooting depth, derived from the existing Zeng profile weighted by local
-! soil capacity (see SUSDP_DFLT_CTL) rather than one fixed number for
-! every vegetation type. Set RDMAXROOT to a fixed positive value instead
-! to pin every point to that one depth -- the flat-scalar behaviour used
-! for the AU-DaS sensitivity sweeps earlier this session (0.5-10 m tested;
-! deeper values traded NEE skill for Qle/Qh skill, see session notes).
-YDSOIL%LEUNIFORMROOT=.TRUE.
+! SUSDP_DFLT_CTL). Switch is LEUNIFORMROOT, namelist-set the same way as
+! the others above (defaults to .FALSE.) -- independent of them, test
+! separately first. RDMAXROOT itself is not yet namelist-wired (still set
+! here): <=0 means "auto", each point/canopy layer gets its own rooting
+! depth, derived from the existing Zeng profile weighted by local soil
+! capacity (see SUSDP_DFLT_CTL) rather than one fixed number for every
+! vegetation type. Set RDMAXROOT to a fixed positive value instead to pin
+! every point to that one depth -- the flat-scalar behaviour used for the
+! AU-DaS sensitivity sweeps earlier this session (0.5-10 m tested; deeper
+! values traded NEE skill for Qle/Qh skill, see session notes).
 YDSOIL%RDMAXROOT=-1.0_JPRB
 
 ! Prototype: taper free-drainage conductivity at the bottom layer towards
@@ -185,20 +189,23 @@ YDSOIL%RDMAXROOT=-1.0_JPRB
 ! bottom of the profile" -- blocking bottom drainage makes Qsb go UP (more
 ! saturation-excess runoff once the profile backs up), not down. Don't use
 ! Qsb alone to judge this switch's effect; check layer-resolved SoilMoist
-! instead. To reproduce that test, override RDBEDROCK=2.62_JPRB here.
-YDSOIL%LEBEDROCKLIM=.TRUE.
+! instead. To reproduce that test, override RDBEDROCK=2.62_JPRB here. Switch
+! is LEBEDROCKLIM, namelist-set the same way as LEWVFLUX etc. above
+! (defaults to .FALSE.); RDBEDROCK itself is not yet namelist-wired (still
+! set here).
 YDSOIL%RDBEDROCK=100.0_JPRB
 
-! Prototype: Gardner (1958)-type capillary-rise recharge from the water
-! table into every layer above it, drawing down a finite prognostic aquifer
-! (see SRFGWRECHARGE_MOD). Same "no data available" logic as RDBEDROCK
-! above for the *initial* depth: genuinely external fact, so the safe
-! default is deep enough to be inert (100m) rather than a guessed shallow
-! value. RGWSPECYIELD sets the aquifer's size (see yos_soil.F90) -- 0.1 is
-! an honest guess in the middle of the typical literature range, not a
-! calibration. Independent of the switches above -- test separately first.
-YDSOIL%LEGWRECHARGE=.TRUE.
-YDSOIL%RWTD=100.0_JPRB
+! Prototype: bidirectional water-table/soil exchange (capillary-rise
+! extraction, free-drainage recharge) against a genuine, restart-checkpointed
+! prognostic water-table depth field (see SRFGWRECHARGE_MOD) -- its own
+! "no data available" default (100m, deep enough to be inert everywhere,
+! same rationale as RDBEDROCK) lives in sugp1s.F90's cold start and
+! rdsupr.F90's "missing from restart file" fallback, not here. RGWSPECYIELD
+! sets the aquifer's size (see yos_soil.F90) -- 0.1 is an honest guess in the
+! middle of the typical literature range, not a calibration; not yet
+! namelist-wired (still set here). Switch is LEGWRECHARGE, namelist-set the
+! same way as the others above (defaults to .FALSE.) -- independent of them,
+! test separately first.
 YDSOIL%RGWSPECYIELD=0.1_JPRB
 
 !    SNOW LOGICALS
@@ -392,19 +399,28 @@ ENDIF
   ZWSATM(1:NSOTY)=(/0.403_JPRB,0.439_JPRB,0.430_JPRB,0.520_JPRB,0.614_JPRB,0.766_JPRB,0.439_JPRB/)
   ZWRES(1:NSOTY)=(/0.025_JPRB,0.010_JPRB,0.010_JPRB,0.010_JPRB,0.010_JPRB,0.010_JPRB,0.010_JPRB/)
 
-! Set 0 SOILTYPE (WATER) VALUES TO 0
-  ZMVGALPHA(0)=0.0_JPRB
-  ZWCONSM(0)=0.0_JPRB
-  ZNFAC(0)=0.0_JPRB
-  ZLAMBDA(0)=0.0_JPRB
-  ZWSATM(0)=0.0_JPRB
-  ZWRES(0)=0.0_JPRB
-  YDSOIL%RMVGALPHA(0)=0.0_JPRB
-  YDSOIL%RWCONSM(0)=0.0_JPRB
-  YDSOIL%RNFACM(0)=0.0_JPRB
-  YDSOIL%RLAMBDAM(0)=0.0_JPRB
-  YDSOIL%RWSATM(0)=0.0_JPRB
-  YDSOIL%RWRESTM(0)=0.0_JPRB
+! SOILTYPE 0 (WATER) TAKES THE MEDIUM (LOAM) VALUES, NOT ZEROS.
+! Zeroing these used to be harmless because nothing read a soil column at a
+! water point. It is not harmless once one does: index 0 is what
+! SUSDP_DFLT_CTL looks up for such a point, so the zeros propagate into
+! RWSATM3D/RMVGALPHA3D/RNFACM3D/RWRESTM3D, and every consumer that divides by
+! them inherits a 0/0 -- SURFRAD_CTL's 1/(RWCAPM3D-RWPWPM3D) and
+! SRFSN_LWIMPMLS's 1/RWSATM3D among them. Medium is the same fallback
+! SUSSOIL already makes for the Clapp-Hornberger scalars below
+! (RWSAT=ZTHESAT(2)), so a water point now carries a defined, if notional,
+! field capacity and permanent wilting point instead of an undefined one.
+  ZMVGALPHA(0)=ZMVGALPHA(2)
+  ZWCONSM(0)=ZWCONSM(2)
+  ZNFAC(0)=ZNFAC(2)
+  ZLAMBDA(0)=ZLAMBDA(2)
+  ZWSATM(0)=ZWSATM(2)
+  ZWRES(0)=ZWRES(2)
+  YDSOIL%RMVGALPHA(0)=ZMVGALPHA(2)
+  YDSOIL%RWCONSM(0)=ZWCONSM(2)
+  YDSOIL%RNFACM(0)=ZNFAC(2)
+  YDSOIL%RLAMBDAM(0)=ZLAMBDA(2)
+  YDSOIL%RWSATM(0)=ZWSATM(2)
+  YDSOIL%RWRESTM(0)=ZWRES(2)
 
   DO JS=1,NSOTY
     YDSOIL%RMVGALPHA(JS)=ZMVGALPHA(JS)
@@ -576,6 +592,8 @@ YDSOIL%LESKTI5=.FALSE.
 YDSOIL%LESKTI8=.FALSE.
 YDSOIL%LESOILCOND=.TRUE.
 YDSOIL%LEROLAKE=.FALSE.
+YDSOIL%LEWBCALVFIX=.FALSE.
+YDSOIL%LEWBDEEPFIX=.TRUE.
 
 !! Temporary Logicals 
 !! Defaults 
@@ -596,6 +614,5 @@ END ASSOCIATE
 IF (LHOOK) CALL DR_HOOK('SUSSOIL_MOD:SUSSOIL',1,ZHOOK_HANDLE)
 
 !     ------------------------------------------------------------------
-
 END SUBROUTINE SUSSOIL
 END MODULE SUSSOIL_MOD

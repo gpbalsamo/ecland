@@ -43,6 +43,7 @@ SUBROUTINE SUCDFRES
 !       E. Dutra     11/2009 add LAI restart
 !       Emanuel Dutra, June 2014: update netcd inteface and add netcdf4 
 !       Anna Agusti-Panareda, June 2021: Add C3/C4 photosynthetic pathway type (Ctype)
+!       Gianpaolo Balsamo,    Nov. 2025: Add Irrigation (Irrfrc)
 
 #endif
 USE PARKIND1  ,ONLY : JPIM     ,JPRB,   JPRD
@@ -69,7 +70,7 @@ INTEGER(KIND=JPIM) :: VARID,IDIMID2(2),IDIM2,IDIMID3(3),IDIM3
 TYPE(TYPE_NCDF_VAR)          :: YD_VARINFO
 TYPE(TYPE_NCDF_DIMSID)       :: YD_DIMSID
 INTEGER(KIND=JPIM)           :: NVARS2D,NVARS3D,IVAR
-CHARACTER(LEN=20)            :: CVARS2D(40),CVARS3D(40)
+CHARACTER(LEN=20)            :: CVARS2D(50),CVARS3D(40)
 INTEGER(KIND=JPIM)           :: MYPROC, NPROC
 REAL(KIND=JPHOOK)              :: ZHOOK_HANDLE
 
@@ -103,14 +104,18 @@ ELSE
   IDIM2 = 1
 ENDIF
 
-  NVARS2D=33
+  NVARS2D=36
   CVARS2D(1:NVARS2D)=(/'Mask       ','z0m        ','lz0h       ','landsea    ','geopot     ',&
                        'cvl        ','cvh        ','tvl        ','tvh        ','sotype     ',&
                        'sdor       ','sst        ','seaice     ','glacierMask','CanopInt   ','SWE        ',&
                        'SnowT      ','SAlbedo    ','snowdens   ','AvgSurfT   ','TLICE      ',&
                        'TLMNW      ','TLWML      ','TLBOT      ','TLSF       ','HLICE      ',&
-                       'HLML       ','LDEPTH     ','CLAKE      ','x          ','CLAKEF     ',&
-                       'cu         ','ISOP_EP    '/)
+                       'HLML       ','LDEPTH     ','LDEPTHF    ','CLAKE      ','x          ','CLAKEF     ',&
+                       'cu         ','ISOP_EP    ','irrfrc     ','WTD        '/)
+
+  NVARS2D=NVARS2D+9
+  CVARS2D(NVARS2D-8:NVARS2D)=(/'DFMC_1     ','DFMC_10    ','DFMC_100   ','DFMC_1000  ',&
+                               'LLFL       ','LWFL       ','DFFL       ','DWFL       ','PPR        '/)
 
   IF (LEC4MAP) THEN
 

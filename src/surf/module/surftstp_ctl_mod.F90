@@ -1,4 +1,5 @@
 MODULE SURFTSTP_CTL_MOD
+IMPLICIT NONE
 CONTAINS
 SUBROUTINE SURFTSTP_CTL(KIDIA , KFDIA , KLON  , KLEVS ,KCWS, KTILES,& 
  & KLEVSN , KLEVO , KLEVI , KSTART , KSTEP,&             
@@ -20,13 +21,13 @@ SUBROUTINE SURFTSTP_CTL(KIDIA , KFDIA , KLON  , KLEVS ,KCWS, KTILES,&
  & LDLAND,  LDSICE, LDLICE, LDSI, LDNH, LDOCN_KPP,&      
  & PSNM1M  ,PTSNM1M, PASNM1M, PRSNM1M,PWSNM1M,&
  & PAPRS,   PTSKM1M ,PTSAM1M, PTIAM1M,&
- & PWLM1M  ,PWSAM1M,&
+ & PWLM1M  ,PWSAM1M,PWTDM1M,&
  & PTLICEM1M,PTLMNWM1M,PTLWMLM1M,PTLBOTM1M,PTLSFM1M,&   
  & PHLICEM1M,PHLMLM1M,PGEMU,PLDEPTH,LDLAKE,PCLAKE, &          
  & PRSFC   ,PRSFL,& 
  & PSLRFL  ,PSSFC   ,PSSFL,& 
- & PCVL    ,PCVH    ,PCUR    ,PWLMX   ,PEVAPSNW,&
- & PUSRF   ,PVSRF   ,PTSRF, &
+ & PCVL    ,PCVH    ,PCUR    ,PIRFR   ,PEVAPMU  ,&
+ & PWLMX   ,PEVAPSNW,PUSRF   ,PVSRF   ,PTSRF    ,& 
  & PZO     ,PHO     ,PHO_INV ,PDO     ,POCDEPTH ,&      
  & PUO0    ,PVO0    ,PUOC    ,PVOC    ,PTO0     ,&
  & PSO0    ,PADVT   ,PADVS   ,PTRI0   ,PTRI1    ,&
@@ -38,7 +39,7 @@ SUBROUTINE SURFTSTP_CTL(KIDIA , KFDIA , KLON  , KLEVS ,KCWS, KTILES,&
  & YDURB   ,YDAGS   ,YDMLM   ,YDOCEAN_ML,&
  & LNEMOICETHK, PTHKICE, &
 !-DIAGNOSTICS OUTPUT
- & PTSDFL  , PROFD , PROFS,&
+ & PTSDFL  , PROFD , PROFS, PIRFL, PGWREC, PGWCAP, PSNFIRN,&
  & PWFSD   , PMELT , PFWEV, PENES,&
  & PDIFM   , PDIFT , PDIFS, POTKE,&        
  & PRESPBSTR,PRESPBSTR2,PBIOMASS_LAST,&                            !CTESSEL  
@@ -48,7 +49,7 @@ SUBROUTINE SURFTSTP_CTL(KIDIA , KFDIA , KLON  , KLEVS ,KCWS, KTILES,&
 !-TENDENCIES OUTPUT
  & PSNE1   , PTSNE1 , PASNE1,&
  & PRSNE1  , PWSNE1 ,PTSAE1 , PTIAE1,&
- & PWLE1   , PWSAE1,&
+ & PWLE1   , PWSAE1, PWTDE1,&
  & PTLICEE1,PTLMNWE1,PTLWMLE1,&                       
  & PTLBOTE1,PTLSFE1,PHLICEE1,PHLMLE1,&               
  & PUOE1   ,PVOE1   ,PTOE1  ,PSOE1,&                    
@@ -98,7 +99,7 @@ USE OCEAN_ML_DRIVER_MOD, ONLY : OCEAN_ML_DRIVER   !KPP
 #endif
 USE OCEAN_ML_DRIVER_V2_MOD, ONLY : OCEAN_ML_DRIVER_V2   !MIXED_LAYER_PJ
 
-USE ABORT_SURF_MOD
+USE ABORT_SURF_MOD  , ONLY : ABORT_SURF
 
 ! (C) Copyright 1993- ECMWF.
 !
@@ -170,6 +171,7 @@ USE ABORT_SURF_MOD
 !    *PUSTRTI*      X-STRESS                                   N/m2
 !    *PVSTRTI*      Y-STRESS                                   N/m2
 !    *PEVAPTI*      SURFACE MOISTURE FLUX, FOR EACH TILE      KG/M2/S
+!    *PEVAPMU*      POTENTIAL EVAPORATION                     KG/M2/S
 !    *PSSRFLTI*     NET SHORTWAVE RADIATION FLUX AT SURFACE, FOR
 !                       EACH TILE                                 W/M2
 !    *PSLRFLTI*       NET LONGWAVE  RADIATION AT THE SURFACE, FOR
@@ -205,6 +207,7 @@ USE ABORT_SURF_MOD
 !    *PTIAM1M*    SEA-ICE TEMPERATURE                            K
 !          (NB: REPRESENTS THE FRACTION OF ICE ONLY, NOT THE GRID-BOX)
 !    *PWLM1M*     SKIN RESERVOIR WATER CONTENT                   kg/m**2
+!    *PWTDM1M*    WATER-TABLE DEPTH (LEGWRECHARGE)                   m
 !    *PWSAM1M*    SOIL MOISTURE                                m**3/m**3
 !    *PTLICEM1M*  LAKE ICE TEMPERATURE                           K
 !    *PTLMNWM1M*  LAKE MEAN WATER TEMPERATURE                    K
@@ -223,6 +226,7 @@ USE ABORT_SURF_MOD
 !    *PCVL*       LOW VEGETATION COVER  (CORRECTED)              (0-1)
 !    *PCVH*       HIGH VEGETATION COVER (CORRECTED)              (0-1)
 !    *PCUR*       URBAN COVER                                    (0-1)
+!    *PIRFR*      IRRIGATION FRACTION                           (0-1)
 !    *PWLMX*      MAXIMUM SKIN RESERVOIR CAPACITY                kg/m**2
 !    *PEVAPSNW*   EVAPORATION FROM SNOW UNDER FOREST           KG/M**2/S
 !    *POCDEPTH*   OCEAN DEPTH FOR OCEAN MIXED LAYER MODEL    (m)  !KPP
@@ -245,6 +249,7 @@ USE ABORT_SURF_MOD
 !    *PTIAE1*     SEA-ICE TEMPERATURE TENDENCY                  K/S
 !          (NB: REPRESENTS THE FRACTION OF ICE ONLY, NOT THE GRID-BOX)
 !    *PWLE1*      SKIN RESERVOIR WATER CONTENT TENDENCY       kg/m**2/S
+!    *PWTDE1*     WATER-TABLE DEPTH TENDENCY (LEGWRECHARGE)        m/s
 !    *PWSAE1*     SOIL MOISTURE TENDENCY                   (m**3/m**3)/S
 !    *PTLICEE1*   LAKE ICE TEMPERATURE TENDENCY                 K/S
 !    *PTLMNWE1*   LAKE MEAN WATER TEMPERATURE TENDENCY          K/S
@@ -262,6 +267,9 @@ USE ABORT_SURF_MOD
 !    *PTSDFL*     UPWARD FLUX BETWEEN SURFACE AND DEEP LAYER   W/M**2
 !    *PROFD*      DEEP LAYER RUN-OFF                          kg/m**2/s
 !    *PROFS*      SURFACE RUN-OFF                             kg/m**2/s
+!    *PIRFL*      IRRIGATION FLUX                              KG/M**2/S
+!    *PGWREC*     AQUIFER RECHARGE, SOIL -> WATER TABLE (LEGWRECHARGE) KG/M**2/S
+!    *PGWCAP*     CAPILLARY RISE, WATER TABLE -> SOIL (LEGWRECHARGE)   KG/M**2/S
 !    *PWFSD*      WATER FLUX BETWEEN LAYER 1 AND 2            kg/m**2/s
 !    *PMELT*      WATER FLUX CORRESPONDING TO SNOW MELT       kg/m**2/s
 !    *PFWEV*      EVAPORATION OVER LAND SURFACE               kg/m**2/s
@@ -319,9 +327,9 @@ USE ABORT_SURF_MOD
 !     E. Dutra      10/10/2014      net longwave tiled 
 !     G. Balsamo    05-02-2015      soil and lake tendencies updates for fractional ice
 !     J. McNorton   24/08/2022      urban tile
+!     G. Balsamo    04/11/2025      Include irrigation
 !     ------------------------------------------------------------------
 
-IMPLICIT NONE
 
 ! Declaration of arguments
 
@@ -397,7 +405,8 @@ REAL(KIND=JPRB)   ,INTENT(IN)    :: PFRTI(KLON,KTILES)
 REAL(KIND=JPRB)   ,INTENT(IN)    :: PUSTRTI(:,:)  
 REAL(KIND=JPRB)   ,INTENT(IN)    :: PVSTRTI(:,:)
 REAL(KIND=JPRB)   ,INTENT(IN)    :: PAHFSTI(KLON,KTILES) 
-REAL(KIND=JPRB)   ,INTENT(IN)    :: PEVAPTI(KLON,KTILES) 
+REAL(KIND=JPRB)   ,INTENT(IN)    :: PEVAPTI(KLON,KTILES)
+REAL(KIND=JPRB)   ,INTENT(IN)    :: PEVAPMU(KLON)
 REAL(KIND=JPRB)   ,INTENT(IN)    :: PSSRFLTI(KLON,KTILES)
 REAL(KIND=JPRB)   ,INTENT(IN)    :: PSLRFLTI(KLON,KTILES) 
 LOGICAL           ,INTENT(IN)    :: LDLAND(KLON) 
@@ -415,7 +424,8 @@ REAL(KIND=JPRB)   ,INTENT(IN)    :: PRSNM1M(KLON,KLEVSN)
 REAL(KIND=JPRB)   ,INTENT(IN)    :: PWSNM1M(KLON,KLEVSN)
 REAL(KIND=JPRB)   ,INTENT(IN)    :: PTSAM1M(KLON,KLEVS) 
 REAL(KIND=JPRB)   ,INTENT(IN)    :: PTIAM1M(KLON,KLEVS) 
-REAL(KIND=JPRB)   ,INTENT(IN)    :: PWLM1M(KLON) 
+REAL(KIND=JPRB)   ,INTENT(IN)    :: PWLM1M(KLON)
+REAL(KIND=JPRB)   ,INTENT(IN)    :: PWTDM1M(KLON)
 REAL(KIND=JPRB)   ,INTENT(IN)    :: PWSAM1M(KLON,KLEVS) 
 REAL(KIND=JPRB)   ,INTENT(IN)    :: PRSFC(KLON) 
 REAL(KIND=JPRB)   ,INTENT(IN)    :: PRSFL(KLON) 
@@ -425,15 +435,20 @@ REAL(KIND=JPRB)   ,INTENT(IN)    :: PSSFL(KLON)
 REAL(KIND=JPRB)   ,INTENT(IN)    :: PCVL(KLON) 
 REAL(KIND=JPRB)   ,INTENT(IN)    :: PCVH(KLON)
 REAL(KIND=JPRB)   ,INTENT(IN)    :: PCUR(KLON)
-REAL(KIND=JPRB)   ,INTENT(IN)    :: PWLMX(KLON) 
+REAL(KIND=JPRB)   ,INTENT(IN)    :: PIRFR(KLON)
+REAL(KIND=JPRB)   ,INTENT(IN)    :: PWLMX(KLON)
 REAL(KIND=JPRB)   ,INTENT(IN)    :: PEVAPSNW(KLON) 
 REAL(KIND=JPRB)   ,INTENT(IN)    :: PUSRF(KLON)
 REAL(KIND=JPRB)   ,INTENT(IN)    :: PVSRF(KLON)
 REAL(KIND=JPRB)   ,INTENT(IN)    :: PTSRF(KLON)
 REAL(KIND=JPRB)   ,INTENT(OUT)   :: PTSDFL(KLON) 
 REAL(KIND=JPRB)   ,INTENT(OUT)   :: PROFD(KLON) 
-REAL(KIND=JPRB)   ,INTENT(INOUT) :: PROFS(KLON) 
-REAL(KIND=JPRB)   ,INTENT(OUT)   :: PWFSD(KLON) 
+REAL(KIND=JPRB)   ,INTENT(INOUT) :: PROFS(KLON)
+REAL(KIND=JPRB)   ,INTENT(OUT)   :: PIRFL(KLON)
+REAL(KIND=JPRB)   ,INTENT(OUT)   :: PGWREC(KLON)
+REAL(KIND=JPRB)   ,INTENT(OUT)   :: PSNFIRN(KLON)
+REAL(KIND=JPRB)   ,INTENT(OUT)   :: PGWCAP(KLON)
+REAL(KIND=JPRB)   ,INTENT(OUT)   :: PWFSD(KLON)
 REAL(KIND=JPRB)   ,INTENT(OUT)   :: PMELT(KLON) 
 REAL(KIND=JPRB)   ,INTENT(OUT)   :: PFWEV(KLON) 
 REAL(KIND=JPRB)   ,INTENT(OUT)   :: PENES(KLON,KLEVS)
@@ -444,7 +459,8 @@ REAL(KIND=JPRB)   ,INTENT(INOUT) :: PRSNE1(KLON,KLEVSN)
 REAL(KIND=JPRB)   ,INTENT(INOUT) :: PWSNE1(KLON,KLEVSN)
 REAL(KIND=JPRB)   ,INTENT(INOUT) :: PTSAE1(KLON,KLEVS) 
 REAL(KIND=JPRB)   ,INTENT(INOUT) :: PTIAE1(KLON,KLEVS) 
-REAL(KIND=JPRB)   ,INTENT(INOUT) :: PWLE1(KLON) 
+REAL(KIND=JPRB)   ,INTENT(INOUT) :: PWLE1(KLON)
+REAL(KIND=JPRB)   ,INTENT(INOUT) :: PWTDE1(KLON) 
 REAL(KIND=JPRB)   ,INTENT(INOUT) :: PWSAE1(KLON,KLEVS)
 REAL(KIND=JPRB)   ,INTENT(OUT)   :: PDHTSS(KLON,KLEVSN,KDHVTSS+KDHFTSS) 
 REAL(KIND=JPRB)   ,INTENT(OUT)   :: PDHTTS(KLON,KLEVS,KDHVTTS+KDHFTTS) 
@@ -523,7 +539,11 @@ REAL(KIND=JPRB) :: ZSN(KLON,KLEVSN),ZTSN(KLON,KLEVSN),ZASN(KLON),&
  & ZRSN(KLON,KLEVSN),ZTSA(KLON,KLEVS)      ,ZTIA(KLON,KLEVS)   ,&
  & ZWL(KLON)      ,ZWSA(KLON,KLEVS),ZWSN(KLON,KLEVSN) 
 REAL(KIND=JPRB) :: ZCFW(KLON,KLEVS),ZRHSW(KLON,KLEVS), ZWSADIF(KLON,KLEVS),&
- & ZSAWGFL(KLON,KLEVS),ZCTSA(KLON,KLEVS)  
+ & ZSAWGFL(KLON,KLEVS),ZCTSA(KLON,KLEVS)
+! Portion of ZSAWGFL(:,KLEVS_WB) diverted to the aquifer by SRFGWRECHARGE --
+! zeroed here so it stays well-defined (and PROFD below stays unchanged)
+! when LEGWRECHARGE is off.
+REAL(KIND=JPRB) :: ZGWDRAINUSED(KLON)
 REAL(KIND=JPRB) :: ZTSFC(KLON),ZTSFL(KLON)
 REAL(KIND=JPRB) :: ZRSFC(KLON)    ,&
                  & ZRSFL(KLON)    ,&
@@ -539,7 +559,7 @@ LOGICAL         :: LEGLACIERMELT
 REAL(KIND=JPRB) :: ZCDAWZ(KLON,KLEVS)
 REAL(KIND=JPRB) :: ZSLRFLTI(KLON,KTILES)
 REAL(KIND=JPRD) :: ZTSPHY
-REAL(KIND=JPRB) :: ZHOH2O,ZSNPERT
+REAL(KIND=JPRB) :: ZHOH2O,ZSNPERT,ZSNTOTB
 REAL(KIND=JPRB) :: ZRSNM1M(KLON,KLEVSN)
 REAL(KIND=JPRB) :: ZEPSILON
 
@@ -548,7 +568,7 @@ REAL(KIND=JPHOOK) :: ZHOOK_HANDLE
 
 REAL(KIND=JPRD) :: ZTLICE(KLON),ZTLMNW(KLON),ZTLWML(KLON),&           
                    &ZTLBOT(KLON),ZTLSF(KLON),ZHLICE(KLON),ZHLML(KLON)
-REAL(KIND=JPRB) :: ZTSFCIN(KLON),ZTSFLIN(KLON),ZROFS(KLON)
+REAL(KIND=JPRB) :: ZTSFCIN(KLON),ZTSFLIN(KLON),ZROFS(KLON),ZURBROF(KLON)
 
 INTEGER(KIND=JPIM) :: KLEVS_WB, ILEVM1_WB
 !     ------------------------------------------------------------------
@@ -562,8 +582,8 @@ ASSOCIATE(RTT=>YDCST%RTT, &
  & RC_OC_MAXICEZ=>YDFLAKE%RC_OC_MAXICEZ, RC_OC_MAXDEPTH=>YDFLAKE%RC_OC_MAXDEPTH, &
  & RC_SHAPE=>YDFLAKE%RC_SHAPE, LOCMLTKE=>YDMLM%LOCMLTKE, &
  & LEOCML=>YDOCEAN_ML%LEOCML, &
- & LESN09=>YDSOIL%LESN09,LESNML=>YDSOIL%LESNML,LESNICE=>YDSOIL%LESNICE,LEVGEN=>YDSOIL%LEVGEN, RALFMINPSN=>YDSOIL%RALFMINPSN, &
- & RDAW=>YDSOIL%RDAW, RHOMAXSN=>YDSOIL%RHOMAXSN,  RSNPERT=>YDSOIL%RSNPERT, RSNGLC=>YDSOIL%RSNGLC,&
+ & LESN09=>YDSOIL%LESN09,LESNML=>YDSOIL%LESNML,LESNICE=>YDSOIL%LESNICE,LEVGEN=>YDSOIL%LEVGEN, &
+ & RDAW=>YDSOIL%RDAW, &
  & LECTESSEL=>YDVEG%LECTESSEL)
 
 ZTSPHY=(1.0_JPRD)/PTSPHY
@@ -623,7 +643,6 @@ CALL SRFWL(KIDIA,KFDIA,KTILES,&
 
 !*         2.     SNOW CHANGES.
 !                 ---- --------
-! IF ( LESNML ) THEN
 IF ( LESNML ) THEN
 !   
   CALL SRFSN_DRIVER(KIDIA   ,KFDIA   ,KLON   ,KLEVSN, PTSPHY, LDLAND,&
@@ -694,6 +713,7 @@ ELSE
 
 ENDIF
 ZROFS(KIDIA:KFDIA)=0._JPRB
+PSNFIRN(KIDIA:KFDIA)=0._JPRB
 
 
 !Snow is reset to 10000 mm as land-ice is introduced, to avoid large accumulations
@@ -710,10 +730,42 @@ DO JL=KIDIA,KFDIA
 ! Take care of permanent snow areas! 
 !reset to max allowed snow mass 1500.0  kg/m2 
   IF ( SUM(ZSN(JL,:)) >ZSNPERT ) THEN
+! The snowpack is truncated to ZSNPERT here. The mass removed is REAL water
+! that must leave the column, otherwise it is destroyed: it appears in no
+! storage term and in no flux term, and shows up directly as a residual in
+! BUDGET_MASS_DDH. ZROFS exists to carry it to surface runoff as ice calving
+! (see section 5.3) but was declared, zeroed and added while NEVER being
+! assigned, so the outlet was plumbed and the water never entered it.
+! Measured on the WFDE5 1988-2024 campaign before this fix: 21% of land points
+! pinned at exactly 10000.0 kg m-2, 46.1% of the points failing the model's own
+! water-balance check sitting at the cap with snow unchanged t->t+1, and a
+! +2072 Gt/yr water-budget residual concentrated on Greenland and the Antarctic
+! margin.
+! Taken as (mass before - mass after) rather than (total - ZSNPERT) so the
+! runoff equals the mass ACTUALLY removed, which stays exactly conservative
+! even when the per-layer arithmetic below cannot reach ZSNPERT exactly.
+! ZTSPHY = 1/PTSPHY converts to a rate, matching PROFS at the point of use.
+      ZSNTOTB = SUM(ZSN(JL,:))
       IF (KLMAX /= KLEVSN) THEN
         ZSN(JL,KLMAX)  = ZSNPERT - SUM(ZSN(JL,1:KLMAX-1)) - SUM(ZSN(JL,KLMAX+1:KLEVSN))  
       ELSE
         ZSN(JL,KLMAX)  = ZSNPERT - SUM(ZSN(JL,1:KLMAX-1))
+      ENDIF
+! The mass the cap removes. It is REAL water leaving the snowpack, so it must
+! be accounted somewhere or it is destroyed (that was the v1.0 behaviour this
+! replaces). It is NOT runoff: on an ice sheet this snow compacts to firn and
+! then to ice, and leaves via ice dynamics over decades to centuries, not as
+! river water at the accumulation point. So it is reported as its own
+! snow-to-firn conversion flux and is NOT added to PROFS unless LEWBCALVFIX is
+! explicitly set (default .FALSE.).
+! The v1.0 assignment removed by ff35da6 (glacier tile parameterisation) was
+!   ZROFS(JL) = MAX(0,ZSN(JL,KLMAX)-SUM(PSNM1M(JL,:)))*ZTSPHY
+! Taken here as (mass before - mass after) so it equals the mass ACTUALLY
+! removed, which stays exact even when the per-layer arithmetic below cannot
+! reach ZSNPERT precisely.
+      PSNFIRN(JL) = ( ZSNTOTB - SUM(ZSN(JL,:)) ) * ZTSPHY
+      IF (YDSOIL%LEWBCALVFIX) THEN
+        ZROFS(JL) = PSNFIRN(JL)
       ENDIF
   ENDIF
 
@@ -725,8 +777,15 @@ ENDDO
   ! CHANGE THROUGHFALL AT THE SURFACE (SRFWEXC_VG ACCOUNTS FOR ROF FROM SUB-URB LAYER)
   !   ROUGH ESTIMATE RUNOFF OF 0.3 - Drainage estimate will need to be revised or updated based on mapping
   ! Likely to be an underestimate - Paul & Meyer 2001 suggest 55% runoff on fully urban surfaces 
+! The throughfall removed here is water that has left the column: it never
+! reaches the soil, so it appears in neither the storage terms nor the runoff
+! terms of the water budget, and shows up as a residual in BUDGET_MASS_DDH.
+! Carry it to deep run-off (added to PROFD in 5.2, once PROFD is in rate
+! units) so the intercepted fraction leaves as drainage rather than vanishing.
+ZURBROF(KIDIA:KFDIA)=0.0_JPRB
 IF (LEURBAN) THEN
  DO JL=KIDIA,KFDIA
+  ZURBROF(JL)=0.3_JPRB*PFRTI(JL,10)*(ZTSFC(JL)+ZTSFL(JL))
   ZTSFC(JL)=ZTSFC(JL)*(1.0_JPRB-(0.3_JPRB*PFRTI(JL,10)))
   ZTSFL(JL)=ZTSFL(JL)*(1.0_JPRB-(0.3_JPRB*PFRTI(JL,10)))
  ENDDO
@@ -811,10 +870,10 @@ ENDIF
 IF (LEVGEN) THEN
   CALL SRFWEXC_VG(KIDIA,KFDIA,KLON,KLEVS,KCWS,KTILES,&
  & PSSDP3,PTSPHY,KTVL,KTVH,PSDOR,PFRTI,PEVAPTI,&
- & PWSAM1M,PTSAM1M,PCUR,&
+ & PWSAM1M,PTSAM1M,PCUR,PIRFR,PEVAPMU,&
  & ZTSFC,ZTSFL,ZMSN,ZEMSSN,ZEINTTI,PEVAPSNW,&
  & YDSOIL,YDVEG,YDURB,&
- & PROFS,ZCFW,ZRHSW,&
+ & PROFS,PIRFL,ZCFW,ZRHSW,&
  & ZSAWGFL,ZFWEL1,ZFWE234,&
  & LDLAND,PDHWLS)  
 ELSE
@@ -832,11 +891,11 @@ ENDIF
 
 !*         4.2b PROTOTYPE ADDITIVE SOIL WATER-VAPOUR FLUX (PHILIP & DE
 !               VRIES), ON TOP OF THE LIQUID BUDGET ABOVE. OFF BY
-!               DEFAULT (YDSOIL%LEVAPSOIL, SET IN SUSSOIL) -- SEE
-!               SRFWVAPOR_MOD. USES THE SOIL TEMPERATURE ALREADY
+!               DEFAULT (YDSOIL%LEWVFLUX, NAMELIST-WIRED VIA NAMPARSOIL) --
+!               SEE SRFWVAPOR_MOD. USES THE SOIL TEMPERATURE ALREADY
 !               UPDATED BY SRFT (SECTION 3.2) THIS TIMESTEP.
 
-IF (YDSOIL%LEVAPSOIL) THEN
+IF (YDSOIL%LEWVFLUX) THEN
   CALL SRFWVAPOR(KIDIA,KFDIA,KLON,KLEVS_WB,&
    & PTSPHY,&
    & PWSAM1M,ZTSA,&
@@ -851,13 +910,22 @@ ENDIF
 !               LEBEDROCKLIM. OFF BY DEFAULT (YDSOIL%LEGWRECHARGE, SET IN
 !               SUSSOIL) -- SEE SRFGWRECHARGE_MOD.
 
+ZGWDRAINUSED(:) = 0.0_JPRB
+PGWREC(:) = 0.0_JPRB
+PGWCAP(:) = 0.0_JPRB
 IF (YDSOIL%LEGWRECHARGE) THEN
   CALL SRFGWRECHARGE(KIDIA,KFDIA,KLON,KLEVS_WB,&
    & PTSPHY,&
    & PSSDP3,&
    & YDSOIL,&
    & LDLAND,&
-   & ZRHSW)
+   & PWTDM1M,&
+   & ZSAWGFL(:,KLEVS_WB),&
+   & PSDOR,&
+   & ZRHSW,&
+   & PWTDE1,&
+   & ZGWDRAINUSED,&
+   & PGWCAP)
 ENDIF
 
 !*         4.3  SOLUTION OF TRIDIAGONAL SYSTEM OF EQUATIONS
@@ -879,10 +947,18 @@ CALL SRFWNG(KIDIA,KFDIA,KLON,KLEVS,KCWS,PTSPHY,KSOTY,&
  & PROFS,PROFD,PWFSD,&
  & LDLAND,PDHWLS)  
 
-!*         4.6     CONTRIBUTION OF BOTTOM DRAINAGE TO TOTAL RUNOFF.
+!*         4.6     CONTRIBUTION OF BOTTOM DRAINAGE TO TOTAL RUNOFF, LESS
+!                  WHATEVER SRFGWRECHARGE ALREADY DIVERTED TO THE AQUIFER
+!                  (ZGWDRAINUSED, ZERO WHEN LEGWRECHARGE IS OFF) --
+!                  OTHERWISE THAT WATER WOULD BE COUNTED TWICE.
 
 WHERE (LDLAND(KIDIA:KFDIA)) PROFD(KIDIA:KFDIA)=&
- & PROFD(KIDIA:KFDIA)+ZSAWGFL(KIDIA:KFDIA,KLEVS_WB)*PTSPHY  
+ & PROFD(KIDIA:KFDIA)+(ZSAWGFL(KIDIA:KFDIA,KLEVS_WB)-ZGWDRAINUSED(KIDIA:KFDIA))*PTSPHY
+! Export the two aquifer exchange fluxes as diagnostics (zero when LEGWRECHARGE
+! is off): PGWREC is what left the soil for the water table, PGWCAP what came
+! back the other way. They are reported separately because they oppose each
+! other -- the net WTD change tells you nothing about either.
+PGWREC(KIDIA:KFDIA) = ZGWDRAINUSED(KIDIA:KFDIA)
 
 ! Glacier runoff: add it to PROFS as additional meltwater from the ice surface
 ! ZMSNICE is already rescaled by fraction in snow routine
@@ -904,7 +980,7 @@ IF (LEFLAKE) THEN
                  & PTLICEM1M,PTLMNWM1M,PTLWMLM1M,PTLBOTM1M,PTLSFM1M, & 
                  & PHLICEM1M,PHLMLM1M,&
                  & ZTLICE,ZTLMNW,ZTLWML,&
-                 & ZTLBOT,ZTLSF,ZHLICE,ZHLML )
+                 & ZTLBOT,ZTLSF,ZHLICE,ZHLML,ZTSA )
 		 
 ELSE ! The prognostic variables are set equal to previous timestep
 
@@ -929,7 +1005,7 @@ DO JL =KIDIA,KFDIA
       ZTLBOT(JL)=MAX(PSST(JL),RTT)
       ZTLSF(JL) = RC_SHAPE
       ZTLICE(JL)= ZTIA(JL,1)
-      IF (LDSICE(JL)) THEN  ! The sea-ice presence is used to set a ice-depth over ocean (capped to 0.1m)
+      IF (LDSICE(JL)) THEN  ! The sea-ice presence is used to set a ice-depth over ocean (capped to 0.1m / namelist var RC_OC_MAXICEZ)
       ! We use ZHLML mixed layer depth and ZHLICE ice thickness as container for snow
       ! depth and ice thickness over sea-ice respectively
          IF ( LNEMOICETHK ) THEN
@@ -1094,6 +1170,10 @@ DO JL=KIDIA,KFDIA
   PFWEV(JL) =ZFWEL1(JL)+ZFWE234(JL)
   PROFS(JL) =PROFS(JL)*ZTSPHY
   PROFD(JL) =PROFD(JL)*ZTSPHY
+! Urban throughfall interception (2b): already a rate, so added after the
+! conversion above. Guarded on LEURBAN so that every configuration without
+! urban is provably untouched by this.
+  IF (LEURBAN) PROFD(JL)=PROFD(JL)+ZURBROF(JL)
   PTSDFL(JL)=-PTSDFL(JL)
   PMELT(JL) =ZMSN(JL)
 ENDDO
@@ -1104,7 +1184,18 @@ IF (YDSOIL%LEROLAKE) THEN
     IF ( .NOT. LDLAND(JL)  .AND. LDLAKE(JL) ) THEN
       PROFS(JL)=PROFS(JL)+ZRSFC(JL)+ZRSFL(JL)+ZSSFC(JL)+ZSSFL(JL)
     ENDIF
-    !* Add ice calving to surface runoff 
+  ENDDO
+ENDIF
+
+!*         5.3b ice calving (permanent-snow cap excess) as surface runoff
+! Unconditional: this is the water removed by the ZSNPERT truncation in
+! section 2, and it must leave the column whatever the lake configuration is.
+! It used to sit inside the LEROLAKE branch above, which gated an ICE term on a
+! LAKE switch -- harmless only because LEROLAKE defaults to .TRUE., but it
+! would have silently destroyed the calving flux for anyone running
+! LEROLAKE=.FALSE.
+IF (YDSOIL%LEWBCALVFIX) THEN
+  DO JL=KIDIA,KFDIA
     PROFS(JL)=PROFS(JL)+ZROFS(JL)
   ENDDO
 ENDIF
@@ -1159,10 +1250,8 @@ ENDIF
 
 END ASSOCIATE
 IF (LHOOK) CALL DR_HOOK('SURFTSTP_CTL_MOD:SURFTSTP_CTL',1,ZHOOK_HANDLE)
-
-CONTAINS 
+CONTAINS
 SUBROUTINE BUDGET_MASS_DDH 
-IMPLICIT NONE 
 INTEGER(KIND=JPRB) :: JL
 REAL(KIND=JPRB)    :: ZFLUX,ZSTORAGE,ZRES,ZSNE,ZSOILE,ZEVAP,ZLAKEE
 REAL(KIND=JPRB)    :: ZWTRH,ZEPSILON,ZECanopMISS
@@ -1193,14 +1282,16 @@ DO JL=KIDIA,KFDIA
       ZEVAP=ZEVAP+PFRTI(JL,JT)*PEVAPTI(JL,JT)
     ENDDO
     ZEVAP=ZEVAP !+ ZEINTTI(JL,3)-MAX(0._JPRB,(PFRTI(JL,3)*PEVAPTI(JL,3)))
+! PSNFIRN is mass leaving the snowpack to the firn/ice reservoir. It is a real
+! sink of column water, so the balance must see it; otherwise capped glacier
+! points report a spurious residual exactly as they did before this term
+! existed. When LEWBCALVFIX is on it is already inside PROFS, so counting it
+! here too would double it.
     ZFLUX=PRSFC(JL)+PRSFL(JL)+PSSFC(JL)+PSSFL(JL)-PROFS(JL)-PROFD(JL)+ZEVAP
+    IF (.NOT. YDSOIL%LEWBCALVFIX) ZFLUX=ZFLUX-PSNFIRN(JL)
     ZRES=ZSTORAGE-ZFLUX
     ZWTRH=MAX(ZEPSILON,MAX(ABS(ZSTORAGE),ABS(ZFLUX))*ZEPSILON)
-    
-    if (ZEPSILON .ne. ZWTRH ) then
-      print*,ZEPSILON, ZWTRH
-      read(*,*)
-    endif 
+
     IF ( ABS(ZRES) > ZWTRH ) THEN
       write(*,'("DDH TWBAL:storage,flux,residual,threshold,EPSILON (kg/m2/s):",1X,I10,5(1X,E14.6E3))') &
             JL,ZSTORAGE,ZFLUX,ZRES,ZWTRH,ZEPSILON

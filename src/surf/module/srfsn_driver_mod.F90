@@ -1,4 +1,5 @@
  MODULE SRFSN_DRIVER_MOD
+IMPLICIT NONE
 CONTAINS
 SUBROUTINE SRFSN_DRIVER(KIDIA   ,KFDIA   ,KLON   ,KLEVSN, PTMST, LDLAND,&
   & PSDOR, LDSICE, PCIL, LDNH, &
@@ -139,7 +140,6 @@ USE YOMSURF_SSDP_MOD, ONLY : SSDP3D_ID, NSSDP3D
 !     Modified:  G. Arduini    Sept 2024 Snow over Land ice
 !     ------------------------------------------------------------------
 
-IMPLICIT NONE
 
 ! Declaration of arguments 
 INTEGER(KIND=JPIM), INTENT(IN)   :: KIDIA
@@ -223,6 +223,7 @@ REAL(KIND=JPRB) :: ZTSURF(KLON)
 REAL(KIND=JPRB) :: ZSNOTRS(KLON,KLEVSN+1) ! Solar rad abs in each snow layer 
                                            ! (+1 amount in the soil)
 REAL(KIND=JPRB) :: zc1, zc2, zc3, ZTAU_ICE
+REAL(KIND=JPRB) :: ZLAMBDADRY3D, ZLAMSAT13D, ZWSATM3D
 REAL(KIND=JPRB) :: ZMICE_TOTAL(KLON)
 INTEGER(KIND=JPIM) :: KLACT
 
@@ -241,8 +242,7 @@ REAL(KIND=JPHOOK) :: ZHOOK_HANDLE
 IF (LHOOK) CALL DR_HOOK('SRFSN_DRIVER_MOD:SRFSN_DRIVER',0,ZHOOK_HANDLE)
 
 ASSOCIATE(RTF1=>YDSOIL%RTF1, RTF2=>YDSOIL%RTF2, RTF3=>YDSOIL%RTF3, RTF4=>YDSOIL%RTF4,&
-        & RLAMBDADRYM3D=>PSSDP3(:,:,SSDP3D_ID%NRLAMBDADRYM3D), RWSATM3D=>PSSDP3(:,:,SSDP3D_ID%NRWSATM3D), &
-        & RLAMSAT1M3D=>PSSDP3(:,:,SSDP3D_ID%NRLAMSAT1M3D), RCONDSICE=>YDSOIL%RCONDSICE)
+        & RCONDSICE=>YDSOIL%RCONDSICE)
 
 !     ------------------------------------------------------------------
 !*         1.1 Global computations 
@@ -324,8 +324,11 @@ DO JL=KIDIA,KFDIA
       ENDIF
       !  ZFF=0.0_JPRB
       IF (PCIL(JL)<1._JPRB-10._JPRB*ZEPSILON .AND. LDLAND(JL))THEN
-        ZSURFCOND(JL) = MAX(0.19_JPRB,MIN(2._JPRB,FSOILTCOND(PWSAM1M(JL,1),RLAMBDADRYM3D(JL,1),&
-               & RWSATM3D(JL,1),RLAMSAT1M3D(JL,1),ZFF)))
+        ZLAMBDADRY3D=PSSDP3(JL,1,SSDP3D_ID%NRLAMBDADRYM3D)
+        ZWSATM3D=PSSDP3(JL,1,SSDP3D_ID%NRWSATM3D)
+        ZLAMSAT13D=PSSDP3(JL,1,SSDP3D_ID%NRLAMSAT1M3D)
+        ZSURFCOND(JL) = MAX(0.19_JPRB,MIN(2._JPRB,FSOILTCOND(PWSAM1M(JL,1),ZLAMBDADRY3D,&
+               & ZWSATM3D,ZLAMSAT13D,ZFF)))
         ZSURFCOND_ICE(JL) = RCONDSICE
         ZSURFCOND(JL) = (1._JPRB - PCIL(JL))*ZSURFCOND(JL) + PCIL(JL)*RCONDSICE
         ZTSURF(JL)    = (1._JPRB - PCIL(JL))*PTSAM1M(JL,1) + PCIL(JL)*PTIAM1M(JL,1)
@@ -348,8 +351,11 @@ DO JL=KIDIA,KFDIA
         ENDIF
         !  ZFF=0.0_JPRB
         IF (PCIL(JL)<1._JPRB-10._JPRB*ZEPSILON)THEN
-       ZSURFCOND(JL) = MAX(0.19_JPRB,MIN(2._JPRB,FSOILTCOND(PWSAM1M(JL,1),RLAMBDADRYM3D(JL,1),&
-            & RWSATM3D(JL,1),RLAMSAT1M3D(JL,1),ZFF)))
+       ZLAMBDADRY3D=PSSDP3(JL,1,SSDP3D_ID%NRLAMBDADRYM3D)
+       ZWSATM3D=PSSDP3(JL,1,SSDP3D_ID%NRWSATM3D)
+       ZLAMSAT13D=PSSDP3(JL,1,SSDP3D_ID%NRLAMSAT1M3D)
+       ZSURFCOND(JL) = MAX(0.19_JPRB,MIN(2._JPRB,FSOILTCOND(PWSAM1M(JL,1),ZLAMBDADRY3D,&
+            & ZWSATM3D,ZLAMSAT13D,ZFF)))
        ZSURFCOND_ICE(JL) = RCONDSICE
        ZSURFCOND(JL) = (1._JPRB - PCIL(JL))*ZSURFCOND(JL) + PCIL(JL)*RCONDSICE 
        ZTSURF(JL)    = (1._JPRB - PCIL(JL))*PTSAM1M(JL,1) + PCIL(JL)*PTIAM1M(JL,1)
@@ -527,10 +533,9 @@ END ASSOCIATE
 !    -----------------------------------------------------------------
 IF (LHOOK) CALL DR_HOOK('SRFSN_DRIVER_MOD:SRFSN_DRIVER',1,ZHOOK_HANDLE)
 
-CONTAINS 
+CONTAINS
 
 SUBROUTINE BUDGET_ENERGY_DDH 
-IMPLICIT NONE
 INTEGER(KIND=JPRB) :: JL,JK
 REAL(KIND=JPRB)    :: ZFLUX,ZSTORAGE,ZRES
 REAL(KIND=JPRB)    :: ZWTRH,ZEPSILON,ZTMP
@@ -541,8 +546,17 @@ ZWTRH=MAX(ZEPSILON,1.e-8_JPRB)   ! snowmip 3 wm-2
 ZWTRH=MAX(ZEPSILON,1.e-6_JPRB)  ! added for glaciers   
 DO JL=KIDIA,KFDIA
   IF (.NOT. LLNOSNOW(JL)) THEN    
-    ZSTORAGE=PDHTSS(JL,1,15)/PTMST
-    ZFLUX=ZHFLUX(JL)-PDHTSS(JL,1,13)-PDHTSS(JL,1,14)
+! Column budget: the snowpack's storage change is the sum over all KLEVSN
+! layers, and the internal conduction between them cancels in that sum, so
+! what is left is the atmospheric flux in at the top and PGSN out at the base.
+! This used to read layer 1 alone against the whole-pack ZHFLUX and PGSN,
+! which is only the right equation when a single layer is active (KLACT=1);
+! for a deeper pack it compared the top layer's storage with the column's
+! fluxes and so could not close.  PDHTSS(:,:,15) is now a flux (see
+! srfsn_webal_mod.F90), hence no /PTMST, and PDHTSS(:,:,14) is now negative
+! for melt, hence + rather than -.
+    ZSTORAGE=SUM(PDHTSS(JL,1:KLEVSN,15))
+    ZFLUX=ZHFLUX(JL)-PDHTSS(JL,1,13)+SUM(PDHTSS(JL,1:KLEVSN,14))
     ZRES=ZSTORAGE-ZFLUX
     IF ( ABS(ZRES) > ZWTRH ) THEN
        write(*,'("DDH SEBAL:storage,flux,residual (kg/m2/s):",1X,I4,3(1X,E14.6E3))') &
@@ -551,7 +565,7 @@ DO JL=KIDIA,KFDIA
        write(*,'("DDH SEBAL1: snowT t-1",1X,20(1X,E14.6E3))') (ZTSNM1M(JL,JK),JK=1,KLEVSN)
        write(*,'("DDH SEBAL1: snowT t+1",1X,20(1X,E14.6E3))') (PTSNM1M(JL,JK),JK=1,KLEVSN)
        write(*,'("DDH SEBAL1: - basal flux",1X,1(1X,E14.6E3))') -PDHTSS(JL,1,13)
-       write(*,'("DDH SEBAL1: - phase changes",1X,1(1X,E14.6E3))') -PDHTSS(JL,1,14)
+       write(*,'("DDH SEBAL1: phase changes",1X,1(1X,E14.6E3))') SUM(PDHTSS(JL,1:KLEVSN,14))
        write(*,'("DDH SEBAL1: ZHFLUX",1X,1(1X,E14.6E3))') ZHFLUX(JL)
        ZTMP=PFRTI(JL,5)*PAHFSTI(JL,5)+PFRTI(JL,7)*PAHFSTI(JL,7)
        write(*,'("DDH SEBAL1: Qh",1X,1(1X,E14.6E3))') ZTMP
@@ -572,7 +586,6 @@ END SUBROUTINE BUDGET_ENERGY_DDH
 
 
 SUBROUTINE BUDGET_MASS_DDH
-IMPLICIT NONE 
 INTEGER(KIND=JPRB) :: JL
 REAL(KIND=JPRB)    :: ZFLUX,ZSTORAGE,ZRES
 REAL(KIND=JPRB)    :: ZWTRH,ZEPSILON

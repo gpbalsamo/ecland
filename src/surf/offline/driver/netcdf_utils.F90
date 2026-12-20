@@ -150,6 +150,9 @@ SELECT CASE(CNAME)
   CASE('cu')
     CLNAME='urban coverage'
     CUNITS='-'
+  CASE('irrfrc')
+    CLNAME='irrigation fraction'
+    CUNITS='-'
   CASE('tvl')
     CLNAME='low vegetation type'
     CUNITS='-'
@@ -177,6 +180,42 @@ SELECT CASE(CNAME)
   CASE('CanopInt')
     CLNAME='canopy interception depth'
     CUNITS='kg m-2'
+  CASE('WTD')
+    CLNAME='water table depth'
+    CUNITS='m'
+  CASE('DFMC_1')
+    CLNAME='dead fuel moisture content, 1h class'
+    CUNITS='-'
+  CASE('DFMC_10')
+    CLNAME='dead fuel moisture content, 10h class'
+    CUNITS='-'
+  CASE('DFMC_100')
+    CLNAME='dead fuel moisture content, 100h class'
+    CUNITS='-'
+  CASE('DFMC_1000')
+    CLNAME='dead fuel moisture content, 1000h class'
+    CUNITS='-'
+  CASE('LLFL')
+    CLNAME='live leaf fuel load'
+    CUNITS='kg m-2'
+  CASE('LWFL')
+    CLNAME='live wood fuel load'
+    CUNITS='kg m-2'
+  CASE('DFFL')
+    CLNAME='dead foliage fuel load'
+    CUNITS='kg m-2'
+  CASE('DWFL')
+    CLNAME='dead wood fuel load'
+    CUNITS='kg m-2'
+  CASE('PPR')
+    CLNAME='previous-rainfall flag'
+    CUNITS='-'
+  CASE('LFMC_L')
+    CLNAME='live fuel moisture content, low vegetation'
+    CUNITS='%'
+  CASE('LFMC_H')
+    CLNAME='live fuel moisture content, high vegetation'
+    CUNITS='%'
   CASE('SWE')
     CLNAME='snow water equivalent'
     CUNITS='kg m-2'
@@ -233,6 +272,9 @@ SELECT CASE(CNAME)
     CUNITS='m'
   CASE('LDEPTH')
     CLNAME='lake depth'
+    CUNITS='m'
+  CASE('LDEPTHF')
+    CLNAME='lake and floodplain depth'
     CUNITS='m'
   CASE('CLAKE')
     CLNAME='lake cover'
@@ -324,12 +366,21 @@ SELECT CASE(CNAME)
   CASE('Qfsn')
     CLNAME='snow fusion heat flux'
     CUNITS='W m-2'
+! Both of these are written through exactly the same path as Qf/Qg above --
+! bucket IA of the accumulator, times ZWA (wrtdcdf.F90:613,628) -- and with
+! LACCUMW that is ZWA=1/(NFRPOS*TSTEP), i.e. a MEAN RATE in W m-2, not an
+! accumulated energy. The 'J m-2' they used to declare was wrong, and it makes
+! any unit-aware post-processing under-scale them by the output interval.
+! Measured 2026-10-11: regressing DelSoilHeat on the soil temperature change
+! from o_gg.nc gives a slope of 609.3, and 609.3*3600 = 2.1935E6 J m-3 K-1 =
+! RRCSOIL exactly (sussoil_mod.F90:487), with correlation 1.000000. The soil
+! energy budget then closes to 3E-10: Qg + (DelSoilHeat - Qf) = 0.
   CASE('DelSoilHeat')
     CLNAME='soil heat content change'
-    CUNITS='J m-2'
+    CUNITS='W m-2'
   CASE('DelColdCont')
     CLNAME='snow heat content change'
-    CUNITS='J m-2'
+    CUNITS='W m-2'
   CASE('LWup')
     CLNAME='upward longwave flux'
     CUNITS='W m-2'
@@ -357,6 +408,21 @@ SELECT CASE(CNAME)
   CASE('Qsb')
     CLNAME='subsurface runoff'
     CUNITS='kg m-2 s-1'
+  CASE('irrflx')
+    CLNAME='irrigation flux'
+    CUNITS='kg m-2 s-1'
+  CASE('Qsnfirn')
+    CLNAME='snow to firn conversion over glaciers (permanent-snow cap)'
+    CUNITS='kg m-2 s-1'
+  CASE('Qrec')
+    CLNAME='aquifer recharge (soil to water table)'
+    CUNITS='kg m-2 s-1'
+  CASE('Qcap')
+    CLNAME='capillary rise (water table to soil)'
+    CUNITS='kg m-2 s-1'
+  CASE('DelAquifer')
+    CLNAME='aquifer storage change'
+    CUNITS='kg m-2'
   CASE('DelSoilMoist')
     CLNAME='soil moisture content change'
     CUNITS='kg m-2'
@@ -563,26 +629,98 @@ END SUBROUTINE INIT_NCDF_VAR
 
 SUBROUTINE NC_DEF_VAR(NPOS,TVAR,DIMIDS,VARID)
 USE YOMLUN1S , ONLY : RMISS,IMISS,ZMISS,NCTYPE,DMISS
-IMPLICIT NONE 
+USE YOMLOG1S , ONLY : NCHUNKTIME
+IMPLICIT NONE
 
-!* -- define a netcdf variable 
+!* -- define a netcdf variable
 
 INTEGER(KIND=JPIM),INTENT(IN)  :: NPOS
 TYPE(TYPE_NCDF_VAR),INTENT(IN) :: TVAR
 INTEGER(KIND=JPIM),INTENT(IN)  :: DIMIDS(:)
 INTEGER(KIND=JPIM),INTENT(OUT) :: VARID
 
-!* -- LOCAL 
+!* -- LOCAL
 LOGICAL :: SHUFFLE
+
+!  Chunking/caching of the record (time) axis -- see the NCHUNKTIME block below.
+INTEGER(KIND=JPIM),PARAMETER :: ITARGET_BYTES = 65536    ! aimed-for chunk size on disk
+INTEGER(KIND=JPIM),PARAMETER :: ICHUNK_TMAX   = 4096     ! cap on records per chunk
+INTEGER(KIND=JPIM) :: ICHUNKS(SIZE(DIMIDS)),IUNLIM,IDIM,ILEN,IELEM,IRECBYTES
+INTEGER(KIND=JPIM) :: ICHUNK_T,ICACHE,ICHUNKBYTES
+LOGICAL :: LLHASTIME
 
 SHUFFLE = .TRUE.
 IF ( TVAR%IDLEVEL == 0 ) SHUFFLE = .FALSE.
 ! WRITE(*,*),'Creating:',NPOS,TRIM(TVAR%CNAME)
 ! print*,DIMIDS
 IF ( NCTYPE == NF90_NETCDF4  .OR. NCTYPE == NF90_CLASSIC_MODEL+NF90_NETCDF4  ) THEN
-  CALL NCERROR( NF90_DEF_VAR(NPOS,TRIM(TVAR%CNAME),TVAR%IACCUR,DIMIDS,VARID,&
-                DEFLATE_LEVEL=TVAR%IDLEVEL,SHUFFLE=SHUFFLE,cache_preemption=0,cache_nelems=1,cache_size=10),&
-                "Creating variable "//TRIM(TVAR%CNAME))
+
+! A variable on the unlimited (time) axis is chunked by HDF5, and the default
+! chunking is one record per chunk -- which for a single-point run means a
+! 1x1x1, i.e. 4-byte, chunk. Every put_var then costs a B-tree insert and a
+! write-through (the legacy 10-byte cache below could not hold even one chunk),
+! so a site-year of 30-min output became ~260k tiny writes per variable and I/O
+! dominated the run: measured at 87% of wallclock on AR-SLu, with WRTDCDF alone
+! at 66%. Size the record axis so a chunk lands near ITARGET_BYTES instead, and
+! give the variable a cache big enough to hold several of them, so appends
+! accumulate in memory and flush a chunk at a time. Values written are
+! unchanged -- this is storage layout only.
+!   NCHUNKTIME  < 0 : auto-size (default)
+!               = 0 : legacy behaviour, exactly as before
+!               > 0 : force this many records per chunk
+  LLHASTIME = .FALSE.
+  IF ( NCHUNKTIME /= 0 ) THEN
+    CALL NCERROR( NF90_INQUIRE(NPOS,UNLIMITEDDIMID=IUNLIM) )
+    IRECBYTES = 1
+    SELECT CASE ( TVAR%IACCUR )
+      CASE ( NF90_DOUBLE ) ; IELEM = 8
+      CASE DEFAULT         ; IELEM = 4
+    END SELECT
+    DO IDIM=1,SIZE(DIMIDS)
+      IF ( DIMIDS(IDIM) == IUNLIM ) THEN
+        LLHASTIME = .TRUE.
+        ICHUNKS(IDIM) = 1                      ! filled in once the record size is known
+      ELSE
+        CALL NCERROR( NF90_INQUIRE_DIMENSION(NPOS,DIMIDS(IDIM),LEN=ILEN) )
+        ICHUNKS(IDIM) = MAX(1,ILEN)            ! keep the spatial/level extent whole
+        IRECBYTES = IRECBYTES*MAX(1,ILEN)
+      ENDIF
+    ENDDO
+    IRECBYTES = IRECBYTES*IELEM
+  ENDIF
+
+! A single record already larger than the target is not the pathological case:
+! there the library's own default chunking is well tuned, so leave the layout
+! to it and only widen the cache. Only a record that is small compared with a
+! sensible chunk needs several records gathered into one.
+  IF ( LLHASTIME .AND. IRECBYTES > ITARGET_BYTES .AND. NCHUNKTIME < 0 ) THEN
+    ICACHE = MIN(4194304_JPIM,MAX(65536_JPIM,2_JPIM*IRECBYTES))
+    CALL NCERROR( NF90_DEF_VAR(NPOS,TRIM(TVAR%CNAME),TVAR%IACCUR,DIMIDS,VARID,&
+                  DEFLATE_LEVEL=TVAR%IDLEVEL,SHUFFLE=SHUFFLE,&
+                  cache_preemption=75,cache_nelems=13,cache_size=ICACHE),&
+                  "Creating variable "//TRIM(TVAR%CNAME))
+  ELSEIF ( LLHASTIME ) THEN
+    IF ( NCHUNKTIME > 0 ) THEN
+      ICHUNK_T = NCHUNKTIME
+    ELSE
+      ICHUNK_T = MAX(1_JPIM,MIN(ICHUNK_TMAX,ITARGET_BYTES/MAX(1_JPIM,IRECBYTES)))
+    ENDIF
+    DO IDIM=1,SIZE(DIMIDS)
+      IF ( DIMIDS(IDIM) == IUNLIM ) ICHUNKS(IDIM) = ICHUNK_T
+    ENDDO
+!   Hold a few chunks per variable: too small and HDF5 falls back to
+!   read-modify-write on every append, which is the behaviour being fixed.
+    ICHUNKBYTES = IRECBYTES*ICHUNK_T
+    ICACHE = MIN(4194304_JPIM,MAX(65536_JPIM,4_JPIM*ICHUNKBYTES))
+    CALL NCERROR( NF90_DEF_VAR(NPOS,TRIM(TVAR%CNAME),TVAR%IACCUR,DIMIDS,VARID,&
+                  DEFLATE_LEVEL=TVAR%IDLEVEL,SHUFFLE=SHUFFLE,CHUNKSIZES=ICHUNKS,&
+                  cache_preemption=75,cache_nelems=13,cache_size=ICACHE),&
+                  "Creating variable "//TRIM(TVAR%CNAME))
+  ELSE
+    CALL NCERROR( NF90_DEF_VAR(NPOS,TRIM(TVAR%CNAME),TVAR%IACCUR,DIMIDS,VARID,&
+                  DEFLATE_LEVEL=TVAR%IDLEVEL,SHUFFLE=SHUFFLE,cache_preemption=0,cache_nelems=1,cache_size=10),&
+                  "Creating variable "//TRIM(TVAR%CNAME))
+  ENDIF
 ELSEIF ( NCTYPE == NF90_64BIT_OFFSET .OR. NCTYPE == NF90_CLOBBER .OR. NCTYPE == NF90_SHARE  ) THEN
   CALL NCERROR( NF90_DEF_VAR(NPOS,TRIM(TVAR%CNAME),TVAR%IACCUR,DIMIDS,VARID),&
                 "Creating variable "//TRIM(TVAR%CNAME))

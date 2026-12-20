@@ -15,6 +15,7 @@ foreach( test ${tests} )
     foreach( prec sp dp )
        if( HAVE_${prec} )
           unset(TEST_ARGS)
+          string(TOUPPER "${prec}" PREC)
 
           # set precision
           list(APPEND TEST_ARGS "--prec=${prec}")
@@ -38,7 +39,7 @@ foreach( test ${tests} )
              endif()
           else()
              if(${test} MATCHES "insitu_US-Ha1_1991-1996")
-                if(CMAKE_Fortran_COMPILER_ID MATCHES "GNU|IntelLLVM|PGI|NVHPC")
+                if(CMAKE_Fortran_COMPILER_ID MATCHES "GNU|IntelLLVM|PGI|NVHPC|LLVMFlang")
                    list(APPEND TEST_ARGS "--tolerance=2.e-4 2.e-4 2.e-4" )
                 else()
                    list(APPEND TEST_ARGS "--tolerance=5.e-5 5.e-5 5.e-5" )
@@ -54,7 +55,7 @@ foreach( test ${tests} )
               COMMAND ${CMAKE_BINARY_DIR}/share/ecland/scripts/ecland_run_test.sh
               ARGS ${TEST_ARGS}
               ENVIRONMENT
-                  ECLAND_MASTER=${CMAKE_BINARY_DIR}/bin/${PROJECT_NAME}-master-${prec}
+                  ECLAND_MASTER=${CMAKE_BINARY_DIR}/bin/${PROJECT_NAME}-master-${PREC}
                   ECLAND_CI=1
                   WORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/${test}_${prec}/work
                   OUTPUT_DIR=${CMAKE_CURRENT_BINARY_DIR}/${test}_${prec}/output

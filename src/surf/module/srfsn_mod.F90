@@ -1,4 +1,5 @@
 MODULE SRFSN_MOD
+IMPLICIT NONE
 CONTAINS
 SUBROUTINE SRFSN(KIDIA       , KFDIA  , KLON   , KTILES  , PTMST, &
  & PSSNM1M ,PTSNM1M ,PASNM1M ,PRSNM1M ,PTSAM1M ,PHLICEM1M, &
@@ -115,7 +116,6 @@ USE YOS_URB  , ONLY : TURB
 !     J. McNorton    24/08/2022      urban tile
 !     ------------------------------------------------------------------
 
-IMPLICIT NONE
 
 ! Declaration of arguments
 
@@ -380,6 +380,11 @@ DO JL=KIDIA,KFDIA
 !    PDHTSS(JL,1,15)=PDHTSS(JL,1,1)*(PTSN(JL)-PTSNM1M(JL))/PTMST &
 !      &-PDHTSS(JL,1,14)  
     PDHTSS(JL,1,15)=PDHTSS(JL,1,1)*(PTSN(JL)-PTSNM1M(JL))/PTMST 
+! Zero the layers the single-layer scheme never fills.  The caller sizes
+! PDHTSS as (KLON,KLEVSN,...) with KLEVSN=NCSNEC regardless of LESNML
+! (cpg1s.F90:244), and PDHTSS is INTENT(OUT), so layers 2:KLEVSN would be
+! undefined.  upddiag.F90 sums slots 14 and 15 over the whole column.
+    PDHTSS(JL,2:,14:15)=0._JPRB
 ! Snow mass
     PDHSSS(JL,1,1)=PSSNM1M(JL)
 ! Large-scale snowfall
@@ -396,6 +401,5 @@ DO JL=KIDIA,KFDIA
 ENDDO
 END ASSOCIATE
 IF (LHOOK) CALL DR_HOOK('SRFSN_MOD:SRFSN',1,ZHOOK_HANDLE)
-
 END SUBROUTINE SRFSN
 END MODULE SRFSN_MOD

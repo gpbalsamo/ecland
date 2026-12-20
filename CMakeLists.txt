@@ -6,11 +6,11 @@
 # granted to it by virtue of its status as an intergovernmental organisation
 # nor does it submit to any jurisdiction.
 
-cmake_minimum_required( VERSION 3.24 FATAL_ERROR )
+cmake_minimum_required( VERSION 3.25 FATAL_ERROR )
 
 include(FetchContent)
 
-find_package( ecbuild 3.11 QUIET HINTS ${CMAKE_BINARY_DIR} ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/../ecbuild REQUIRED )
+find_package( ecbuild 3.15.2 QUIET HINTS ${CMAKE_BINARY_DIR} ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/../ecbuild REQUIRED )
 
 if( NOT ECLAND_PROJECT_NAME )
   set( ECLAND_PROJECT_NAME ecland )
@@ -39,12 +39,20 @@ set( HAVE_MPI ${fiat_HAVE_MPI} )
 #### field_api
 ecbuild_find_package(field_api REQUIRED)
 
+#### multio
+ecbuild_find_package(multio)
+
 ### Options
 ########################################################################
 
 ecbuild_add_option( FEATURE OMP
                     DESCRIPTION "support for OpenMP shared memory parallelism"
                     REQUIRED_PACKAGES "OpenMP COMPONENTS Fortran" )
+
+ecbuild_add_option( FEATURE ACC
+                    DEFAULT OFF
+                    DESCRIPTION "Support for using GPUs with OpenACC"
+                    REQUIRED_PACKAGES "OpenACC COMPONENTS Fortran" )
 
 ecbuild_add_option( FEATURE DOUBLE_PRECISION
                     DEFAULT ON
@@ -58,6 +66,15 @@ ecbuild_add_option( FEATURE IFSBENCH_TESTS
                     DEFAULT ON
                     REQUIRED_PACKAGES "Python3 VERSION 3.8"
                     DESCRIPTION "Enable Python-based IFS-bench tests" )
+
+### Apply Loki source-to-source transformations to ecland physics
+ecbuild_add_option( FEATURE LOKI
+                    DEFAULT OFF
+                    DESCRIPTION "Apply Loki transformations to ecland physics"
+                    REQUIRED_PACKAGES "loki" )
+
+# Set default Loki transformation mode
+set( LOKI_MODE "idem" CACHE STRING "Transformation mode for Loki source transformations" )
 
 ### Define precisions
 set( HAVE_sp OFF )
@@ -79,6 +96,10 @@ else()
   ecbuild_critical( "Currently OpenMP is non-optional, but only for offline file cpg1s.F90" )
 endif()
 
+if( HAVE_ACC )
+  set( ECLAND_ACC_Fortran_LIBRARIES OpenACC::OpenACC_Fortran )
+endif()
+
 ### Sources
 ########################################################################
 
@@ -93,7 +114,9 @@ add_subdirectory(share)
 
 ### Tests
 
-add_subdirectory(tests)
+if( HAVE_TESTS )
+  add_subdirectory(tests)
+endif()
 
 ### Documentation
 
@@ -104,4 +127,3 @@ add_subdirectory(tests)
 ecbuild_install_project( NAME ${PROJECT_NAME} )
 
 ecbuild_print_summary()
-

@@ -4,7 +4,9 @@ USE PARKIND1  ,ONLY : JPIM     ,JPRB,  JPRD
 USE YOMHOOK   ,ONLY : LHOOK    ,DR_HOOK, JPHOOK
 USE YOMGP1S0 , ONLY : GP0      ,TSLNU0   ,TILNU0   ,QLINU0 &
                      &,FSNNU0   ,TSNNU0   ,ASNNU0   ,RSNNU0,WSNNU0 &
-                     &,TRENU0   ,WRENU0 &
+                     &,TRENU0   ,WRENU0   ,WTDNU0 &
+                     &,DFMC1NU0 ,DFMC10NU0,DFMC100NU0,DFMC1000NU0 &
+                     &,LLFLNU0  ,LWFLNU0  ,DFFLNU0  ,DWFLNU0  ,PPRNU0 &
                      &,TLICENU0,TLMNWNU0,TLWMLNU0,TLBOTNU0,TLSFNU0 & ! FLAKE
                      &,HLICENU0,HLMLNU0 &                             ! FLAKE 
                      &,LAINU0 , BSTRNU0, BSTR2NU0,UONU0,VONU0,TONU0,SONU0 
@@ -310,11 +312,13 @@ ENDDO
 
 
 ALLOCATE (ZREALD(NLALO))
-NVARS2D=14
+NVARS2D=24
  CVARS2D(1:NVARS2D)=(/'SWE      ','snowdens ','SAlbedo  ','SnowT    ',&
                       'CanopInt ','AvgSurfT ','TLICE    ','TLMNW    ',&
                       'TLWML    ','TLBOT    ','TLSF     ','HLICE    ',&
-                      'HLML     ','slw      '/)
+                      'HLML     ','slw      ','WTD      ',&
+                      'DFMC_1   ','DFMC_10  ','DFMC_100 ','DFMC_1000',&
+                      'LLFL     ','LWFL     ','DFFL     ','DWFL     ','PPR      '/)
 
 DO IVAR=1,NVARS2D
   CVAR=TRIM(CVARS2D(IVAR))
@@ -426,12 +430,104 @@ DO IVAR=1,NVARS2D
       CALL MPL_SCATTERV(PRECVBUF=ZBUF(:),KROOT=1,PSENDBUF=ZREALD(:),KSENDCOUNTS=NPOIPALL(:),CDSTRING="RDSUPR:WSNNU0")
       RECV_BUF = PACK(ZBUF(:),LMASK(ISP:IENP))
       CALL UNPACK_BUFFER(WSNNU0(:,1,:), RECV_BUF)
+    CASE('WTD')
+      IF( MYPROC == 1 ) THEN
+        IF ( STATUS /= 0 ) THEN
+          ZREALD(:) = 100._JPRB ! water-table depth "no data" default (LEGWRECHARGE)
+          WRITE(NULOUT,'(A)') CVAR//' Set to default 100m'
+        ENDIF
+!       Clip to [RGWTD_MIN,RDBEDROCK] -- SRFGWRECHARGE_MOD's own clamp bounds
+!       (currently 0.5m / 100.0m, matching this file's "no data" default above).
+!       An init/restart file can legitimately carry a target deeper than
+!       RDBEDROCK (e.g. Fan et al. 2017 water-table depth, which reaches
+!       257m at CN-Din and 197m at FR-Pue against RDBEDROCK=100m) -- reading
+!       that in unclipped means SRFGWRECHARGE's own per-timestep clamp does
+!       the correction instead, in one step, with no matching Qrec/Qcap flux:
+!       measured as a ~15700 kg/m2 DelAquifer jump at CN-Din's very first
+!       timestep against a Qrec of 0.047 kg/m2 that step, i.e. water
+!       conjured from nowhere in the aquifer accounting. Clipping here makes
+!       the initial condition itself consistent with the bounds the scheme
+!       enforces from then on, so there is no such correction to account for.
+        ZREALD(:) = MAX(0.5_JPRB,MIN(100._JPRB,ZREALD(:)))
+      ENDIF
+      CALL MPL_SCATTERV(PRECVBUF=ZBUF(:),KROOT=1,PSENDBUF=ZREALD(:),KSENDCOUNTS=NPOIPALL(:),CDSTRING="RDSUPR:WTDNU0")
+      RECV_BUF = PACK(ZBUF(:),LMASK(ISP:IENP))
+      CALL UNPACK_BUFFER(WTDNU0(:,:), RECV_BUF)
+    CASE('DFMC_1')
+      ! LEFIRE: dead fuel moisture, 1h class -- cold-start default from sparky_fire_init_mod.F90
+      IF( MYPROC == 1 ) THEN
+        IF ( STATUS /= 0 ) ZREALD(:) = 0.15_JPRB
+      ENDIF
+      CALL MPL_SCATTERV(PRECVBUF=ZBUF(:),KROOT=1,PSENDBUF=ZREALD(:),KSENDCOUNTS=NPOIPALL(:),CDSTRING="RDSUPR:DFMC1NU0")
+      RECV_BUF = PACK(ZBUF(:),LMASK(ISP:IENP))
+      CALL UNPACK_BUFFER(DFMC1NU0(:,:), RECV_BUF)
+    CASE('DFMC_10')
+      IF( MYPROC == 1 ) THEN
+        IF ( STATUS /= 0 ) ZREALD(:) = 0.15_JPRB
+      ENDIF
+      CALL MPL_SCATTERV(PRECVBUF=ZBUF(:),KROOT=1,PSENDBUF=ZREALD(:),KSENDCOUNTS=NPOIPALL(:),CDSTRING="RDSUPR:DFMC10NU0")
+      RECV_BUF = PACK(ZBUF(:),LMASK(ISP:IENP))
+      CALL UNPACK_BUFFER(DFMC10NU0(:,:), RECV_BUF)
+    CASE('DFMC_100')
+      IF( MYPROC == 1 ) THEN
+        IF ( STATUS /= 0 ) ZREALD(:) = 0.10_JPRB
+      ENDIF
+      CALL MPL_SCATTERV(PRECVBUF=ZBUF(:),KROOT=1,PSENDBUF=ZREALD(:),KSENDCOUNTS=NPOIPALL(:),CDSTRING="RDSUPR:DFMC100NU0")
+      RECV_BUF = PACK(ZBUF(:),LMASK(ISP:IENP))
+      CALL UNPACK_BUFFER(DFMC100NU0(:,:), RECV_BUF)
+    CASE('DFMC_1000')
+      IF( MYPROC == 1 ) THEN
+        IF ( STATUS /= 0 ) ZREALD(:) = 0.10_JPRB
+      ENDIF
+      CALL MPL_SCATTERV(PRECVBUF=ZBUF(:),KROOT=1,PSENDBUF=ZREALD(:),KSENDCOUNTS=NPOIPALL(:),CDSTRING="RDSUPR:DFMC1000NU0")
+      RECV_BUF = PACK(ZBUF(:),LMASK(ISP:IENP))
+      CALL UNPACK_BUFFER(DFMC1000NU0(:,:), RECV_BUF)
+    CASE('LLFL')
+      ! LEFIRE: live leaf fuel load (kg m-2) -- cold-start default from sparky_fire_init_mod.F90
+      IF( MYPROC == 1 ) THEN
+        IF ( STATUS /= 0 ) ZREALD(:) = 10.0_JPRB
+      ENDIF
+      CALL MPL_SCATTERV(PRECVBUF=ZBUF(:),KROOT=1,PSENDBUF=ZREALD(:),KSENDCOUNTS=NPOIPALL(:),CDSTRING="RDSUPR:LLFLNU0")
+      RECV_BUF = PACK(ZBUF(:),LMASK(ISP:IENP))
+      CALL UNPACK_BUFFER(LLFLNU0(:,:), RECV_BUF)
+    CASE('LWFL')
+      IF( MYPROC == 1 ) THEN
+        IF ( STATUS /= 0 ) ZREALD(:) = 0.0_JPRB
+      ENDIF
+      CALL MPL_SCATTERV(PRECVBUF=ZBUF(:),KROOT=1,PSENDBUF=ZREALD(:),KSENDCOUNTS=NPOIPALL(:),CDSTRING="RDSUPR:LWFLNU0")
+      RECV_BUF = PACK(ZBUF(:),LMASK(ISP:IENP))
+      CALL UNPACK_BUFFER(LWFLNU0(:,:), RECV_BUF)
+    CASE('DFFL')
+      IF( MYPROC == 1 ) THEN
+        IF ( STATUS /= 0 ) ZREALD(:) = 0.0_JPRB
+      ENDIF
+      CALL MPL_SCATTERV(PRECVBUF=ZBUF(:),KROOT=1,PSENDBUF=ZREALD(:),KSENDCOUNTS=NPOIPALL(:),CDSTRING="RDSUPR:DFFLNU0")
+      RECV_BUF = PACK(ZBUF(:),LMASK(ISP:IENP))
+      CALL UNPACK_BUFFER(DFFLNU0(:,:), RECV_BUF)
+    CASE('DWFL')
+      IF( MYPROC == 1 ) THEN
+        IF ( STATUS /= 0 ) ZREALD(:) = 0.0_JPRB
+      ENDIF
+      CALL MPL_SCATTERV(PRECVBUF=ZBUF(:),KROOT=1,PSENDBUF=ZREALD(:),KSENDCOUNTS=NPOIPALL(:),CDSTRING="RDSUPR:DWFLNU0")
+      RECV_BUF = PACK(ZBUF(:),LMASK(ISP:IENP))
+      CALL UNPACK_BUFFER(DWFLNU0(:,:), RECV_BUF)
+    CASE('PPR')
+      ! LEFIRE: previous-rainfall flag
+      IF( MYPROC == 1 ) THEN
+        IF ( STATUS /= 0 ) ZREALD(:) = 0.0_JPRB
+      ENDIF
+      CALL MPL_SCATTERV(PRECVBUF=ZBUF(:),KROOT=1,PSENDBUF=ZREALD(:),KSENDCOUNTS=NPOIPALL(:),CDSTRING="RDSUPR:PPRNU0")
+      RECV_BUF = PACK(ZBUF(:),LMASK(ISP:IENP))
+      CALL UNPACK_BUFFER(PPRNU0(:,:), RECV_BUF)
     CASE DEFAULT
       WRITE(NULOUT,*) CVAR, ' Not defined in RDCLIM'
       CALL ABOR1('RDSUPR:')
   END SELECT
   IF( MYPROC == 1 ) THEN
     WRITE(CDUM,*)TRIM(CVAR)
+!   ZREALD is the global field and NMX*NMY the global grid size, so the mask
+!   must be the global LMASK: LMASK(ISP:IENP) is this rank's slice only, and
+!   MINMAX loops to KLON*KLAT, reading past its end whenever NPROC > 1.
     CALL MINMAX(CDUM,ZREALD,NMX,NMY,LMASK,NULOUT)
   ENDIF
   CALL MPL_BARRIER()
@@ -587,6 +683,7 @@ DO IVAR=1,NVARS3D
     END SELECT
     IF( MYPROC == 1 ) THEN
       WRITE(CDUM,'(A8,I2.2)')TRIM(CVAR),ILEVS
+!     Global field and global NMX*NMY -- global mask, as above.
       CALL MINMAX(CDUM,ZREAL3D(:,IVTYPES),NMX,NMY,LMASK,NULOUT)
     ENDIF
     CALL MPL_BARRIER()

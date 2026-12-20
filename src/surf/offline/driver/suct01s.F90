@@ -4,8 +4,8 @@ USE YOMHOOK   ,ONLY : LHOOK    ,DR_HOOK, JPHOOK
 USE YOMLUN1S , ONLY : NULNAM
 USE YOMDYN1S , ONLY : TSTEP
 USE YOMCT01S , ONLY : JPNPST   ,NPOSTS   ,NHISTS   ,&
-            &CNMEXP   ,NFRPLT   ,NCYCLE   ,NSTART   ,NSTOP    ,&
-            &NFRPOS   ,NFRHIS   ,LNF      ,LMPLOT   ,NFRRES, LSCMEC
+            &CNMEXP   ,NFRPLT   ,NOSMCYCLE,NSTART   ,NSTOP    ,&
+            &NFRPOS   ,NFRHIS   ,LNF      ,LMPLOT   ,NFRRES, LSCMEC, LON_GPU
 
 
 #ifdef DOC
@@ -77,7 +77,7 @@ IF (LHOOK) CALL DR_HOOK('SUCT01S',0,ZHOOK_HANDLE)
 !     1.1 Set implicit default values
 !     Cycle and  name of experiment 
 
-NCYCLE=16
+NOSMCYCLE=16
 CNMEXP='0123'
 
 !     Plotting outputs
@@ -102,6 +102,8 @@ ENDDO
 ! ECMWF Single Column Model off by default
 LSCMEC=.FALSE.
 
+! GPU-offload disabled by default
+LON_GPU=.FALSE.
 
 
 !      ----------------------------------------------------------------
@@ -134,7 +136,7 @@ ENDIF
 
 WRITE(UNIT=KULOUT,FMT='('' COMMON YOMCT01S '')')
 WRITE(UNIT=KULOUT,FMT='('' LNF    = '',L2,'' LMPLOT = '',L2)') LNF, LMPLOT
-WRITE(UNIT=KULOUT,FMT='('' NFRPLT = '',I6,'' NCYCLE  = '',I6)') NFRPLT,NCYCLE
+WRITE(UNIT=KULOUT,FMT='('' NFRPLT = '',I6,'' NOSMCYCLE  = '',I6)') NFRPLT,NOSMCYCLE
 WRITE(UNIT=KULOUT,FMT='('' CNMEXP = '',A16)')CNMEXP
 WRITE(UNIT=KULOUT,FMT='('' NSTART = '',I6,'' NSTOP  = '',I6 &
      &,'' NFRPOS = '',I6 &

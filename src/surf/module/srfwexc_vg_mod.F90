@@ -1,11 +1,12 @@
 MODULE SRFWEXC_VG_MOD
+IMPLICIT NONE
 CONTAINS
 SUBROUTINE SRFWEXC_VG(KIDIA,KFDIA,KLON,KLEVS,KCWS,KTILES,&
  & PSSDP3,PTMST,KTVL,KTVH,PSDOR,PFRTI,PEVAPTI,&
- & PWSAM1M,PTSAM1M,PCUR,&
+ & PWSAM1M,PTSAM1M,PCUR,PIRFR,PEVAPMU,&
  & PTSFC,PTSFL,PMSN,PEMSSN,PEINTTI,PEVAPSNW,&
  & YDSOIL,YDVEG,YDURB,&
- & PROS,PCFW,PRHSW,&
+ & PROS,PIRFL,PCFW,PRHSW,&
  & PSAWGFL,PFWEL1,PFWE234,&
  & LDLAND,PDHWLS)  
 
@@ -73,6 +74,8 @@ USE YOMSURF_SSDP_MOD, ONLY : SSDP3D_ID, NSSDP3D
 !    *PWSAM1M*    MULTI-LAYER SOIL MOISTURE                    M**3/M**3
 !    *PTSAM1M*    SOIL TEMPERATURE ALL LAYERS                    K
 !    *PCUR*       URBAN COVER                                   (0-1)
+!    *PIRFR*      IRRIGATION FRACTION                           (0-1)
+!    *PEVAPMU*    EVAPORATION FROM UNSTRESSED LAND             KG/M**2/S
 !    *PTSFC*      CONVECTIVE THROUGHFALL                       KG/M**2/S
 !    *PTSFL*      LARGE SCALE THROUGHFALL                      KG/M**2/S
 !    *PMSN*       SNOW MELTING                                 KG/M**2/S
@@ -88,6 +91,7 @@ USE YOMSURF_SSDP_MOD, ONLY : SSDP3D_ID, NSSDP3D
 !    *PCFW*       MODIFIED DIFFUSIVITIES                         M
 !    *PRHSW*      RIGHT-HAND SIDE OF SOIL MOISTURE EQUATIONS   m**3/m**3
 !    *PROS*       RUN-OFF FOR THE SURFACE LAYER                kg/m**2
+!    *PIRFL*      IRRIGATION FLUX                              KG/M**2/S
 !    *PFWEL1*     BARE GROUND AND TOP LAYER EXTRACTION
 !                 CONTRIBUTION TO EVAPORATION FROM
 !                 THE SKIN AND TOP LAYER                       KG/M**2/S
@@ -134,9 +138,10 @@ USE YOMSURF_SSDP_MOD, ONLY : SSDP3D_ID, NSSDP3D
 !                                               use of parameter values defined in namelist
 !     I. Ayan-Miguez (BSC) July 2023         Add PSSDP3 object for spatially distributed parameters
 !     J. McNorton            24/08/2022      urban tile
+!     G. Balsamo    ECMWF    04-11-2025      Include irrigation
+!     G. Balsamo    ECMWF    10-02-2026      Runoff fixes over orography and frozen soils
 !     ------------------------------------------------------------------
 
-IMPLICIT NONE
 
 ! Declaration of arguments
 
@@ -156,6 +161,8 @@ REAL(KIND=JPRB),    INTENT(IN)   :: PEVAPTI(:,:)
 REAL(KIND=JPRB),    INTENT(IN)   :: PWSAM1M(:,:)
 REAL(KIND=JPRB),    INTENT(IN)   :: PTSAM1M(:,:)
 REAL(KIND=JPRB),    INTENT(IN)   :: PCUR(:)
+REAL(KIND=JPRB),    INTENT(IN)   :: PIRFR(:)
+REAL(KIND=JPRB),    INTENT(IN)   :: PEVAPMU(:)
 REAL(KIND=JPRB),    INTENT(IN)   :: PTSFC(:)
 REAL(KIND=JPRB),    INTENT(IN)   :: PTSFL(:)
 REAL(KIND=JPRB),    INTENT(IN)   :: PMSN(:)
@@ -172,6 +179,7 @@ REAL(KIND=JPRB),    INTENT(INOUT):: PFWEL1(:)
 REAL(KIND=JPRB),    INTENT(INOUT):: PFWE234(:)
 
 REAL(KIND=JPRB),    INTENT(OUT)  :: PROS(:)
+REAL(KIND=JPRB),    INTENT(OUT)  :: PIRFL(:)
 REAL(KIND=JPRB),    INTENT(OUT)  :: PCFW(:,:)
 REAL(KIND=JPRB),    INTENT(OUT)  :: PRHSW(:,:)
 REAL(KIND=JPRB),    INTENT(OUT)  :: PSAWGFL(:,:)
@@ -197,9 +205,10 @@ REAL(KIND=JPRB) :: Z_RHOH20, ZD, &
  & ZWCONS, ZKMD, &
  & ZRSFL, ZROEFF, ZSIGOR, ZBWS, ZB1, ZBM, ZWMAX, ZWMIN, &
  & ZCONW1, ZLYEPS, ZLYSIC, ZVOL, ZROS, ZSUM, ZLIMRS, ZWSATM, ZWRESTM, ZWFAC_S, ZWK ,ZWMK, &
+ & ZWPWP3D, ZWCAP3D, ZWPU, &
  & ZWFLOOR, ZSEWP, ZKWPFLOOR, ZTOTAL_DEPTH, ZBEDROCKFAC
 REAL(KIND=JPRB), PARAMETER :: RZBEDROCK_MIN=1.0_JPRB ! floor for RDBEDROCK, see LEBEDROCKLIM below
-REAL(KIND=JPRD) :: ZDD, ZKD, ZSE, ZSEMAX, ZDMAX_D, ZSEMIN, ZDMIN_D
+REAL(KIND=JPRD) :: ZDD, ZKD, ZSE, ZSEMAX, ZDMAX_D, ZSEMIN, ZDMIN_D, ZFMAX
 
 REAL(KIND=JPRB) :: ZFRK(KLON,KLEVS)
 
@@ -220,12 +229,13 @@ ASSOCIATE(LESSRO=>YDSOIL%LESSRO, RDAW=>YDSOIL%RDAW, &
  & RSIGORMAX=>YDSOIL%RSIGORMAX, RSIGORMIN=>YDSOIL%RSIGORMIN, &
  & RSIMP=>YDSOIL%RSIMP, RSRDEP=>YDSOIL%RSRDEP, RTF1=>YDSOIL%RTF1, &
  & RTF2=>YDSOIL%RTF2, RTF3=>YDSOIL%RTF3, RTF4=>YDSOIL%RTF4, &
- & RWCAPM3D=>PSSDP3(:,:,SSDP3D_ID%NRWCAPM3D), RWCONSM3D=>PSSDP3(:,:,SSDP3D_ID%NRWCONSM3D), &
- & RWPWPM3D=>PSSDP3(:,:,SSDP3D_ID%NRWPWPM3D), RMFACM3D=>PSSDP3(:,:,SSDP3D_ID%NRMFACM3D), &
+ & RWCONSM3D=>PSSDP3(:,:,SSDP3D_ID%NRWCONSM3D), &
+ & RMFACM3D=>PSSDP3(:,:,SSDP3D_ID%NRMFACM3D), &
  & RWRESTM3D=>PSSDP3(:,:,SSDP3D_ID%NRWRESTM3D), RWSATM3D=>PSSDP3(:,:,SSDP3D_ID%NRWSATM3D), &
  & RVROOTSAL3D=>PSSDP3(:,:,SSDP3D_ID%NRVROOTSAL3D), RVROOTSAH3D=>PSSDP3(:,:,SSDP3D_ID%NRVROOTSAH3D), &
  & LEURBAN=>YDURB%LEURBAN, RURBALP=>YDURB%RURBALP, RURBCON=>YDURB%RURBCON,&
  & RURBLAM=>YDURB%RURBLAM, RURBSAT=>YDURB%RURBSAT, RURBSRES=>YDURB%RURBSRES, &
+ & LEIRRIGATION=>YDSOIL%LEIRRIGATION, &
  & RDMAXM3D=>PSSDP3(:,:,SSDP3D_ID%NRDMAXM3D), RDMINM3D=>PSSDP3(:,:,SSDP3D_ID%NRDMINM3D))
 
 ZEPSILON=100._JPRB*EPSILON(ZEPSILON)
@@ -257,8 +267,21 @@ ENDIF
 !*          2.1 Preliminary quantities related to root extraction
 !               Compute first liquid fraction of soil water to 
 !               be used later in stress functions.
+! ZF and ZLIQ are solved over the water-balance column 1:KLEVS_WB below, but both
+! are read over the full 1:KLEVS -- ZF by the DDH soil-ice diagnostic, ZLIQ by root
+! extraction at ZROOTW. Initialise the whole array with meaningful values first, so
+! that any merged layers below KLEVS_WB (KCWS>0) carry no frozen fraction and the
+! corresponding unfrozen liquid water content, rather than whatever was on the stack.
 DO JK=1,KLEVS
   DO JL=KIDIA,KFDIA
+    ZF(JL,JK)=0.0_JPRB
+    ZLIQ(JL,JK)=MAX(PSSDP3(JL,JK,SSDP3D_ID%NRWPWPM3D),&
+     & MIN(PSSDP3(JL,JK,SSDP3D_ID%NRWCAPM3D),PWSAM1M(JL,JK)))
+  ENDDO
+ENDDO
+
+DO JL=KIDIA,KFDIA
+  DO JK=1,KLEVS_WB
     IF(PTSAM1M(JL,JK) < RTF1.AND.PTSAM1M(JL,JK) > RTF2) THEN
       ZF(JL,JK)=0.5_JPRB*(1.0_JPRB-SIN(RTF4*(PTSAM1M(JL,JK)-RTF3)))
     ELSEIF (PTSAM1M(JL,JK) <= RTF2) THEN
@@ -266,7 +289,18 @@ DO JK=1,KLEVS
     ELSE
       ZF(JL,JK)=0.0_JPRB
     ENDIF
-    ZLIQ(JL,JK)=MAX(RWPWPM3D(JL,JK),MIN(RWCAPM3D(JL,JK),PWSAM1M(JL,JK)*(1._JPRB-ZF(JL,JK))))
+  ENDDO
+  IF (YDSOIL%LEFROZENSOILFIX) THEN
+! Assume partial frozen soil is permeable via macropores (Mohammed et al. 2019 HESS)
+    ZFMAX=SUM(ZF(JL,1:KLEVS_WB)*RDAW(1:KLEVS_WB))/SUM(RDAW(1:KLEVS_WB))
+    DO JK=1,KLEVS_WB
+      ZF(JL,JK)=MIN(ZF(JL,JK),REAL(ZFMAX,JPRB))
+    ENDDO
+  ENDIF
+  DO JK=1,KLEVS_WB
+    ZWPWP3D=PSSDP3(JL,JK,SSDP3D_ID%NRWPWPM3D)
+    ZWCAP3D=PSSDP3(JL,JK,SSDP3D_ID%NRWCAPM3D)
+    ZLIQ(JL,JK)=MAX(ZWPWP3D,MIN(ZWCAP3D,PWSAM1M(JL,JK)*(1._JPRB-ZF(JL,JK))))
   ENDDO
 ENDDO
 
@@ -308,7 +342,8 @@ TILES: DO JTILE=1,KTILES
           ENDIF
         ELSE
           ! ZROOTW(JL,JK,JTILE)=RVROOTSA(JK,ITYP(JL))*(ZLIQ(JL,JK)-RWPWPM3D(JL,JK)+ZEPSILONADD)
-          ZROOTW(JL,JK,JTILE)=ZROOTFR*(ZLIQ(JL,JK)-RWPWPM3D(JL,JK)+ZEPSILONADD)
+          ZWPWP3D=PSSDP3(JL,JK,SSDP3D_ID%NRWPWPM3D)
+          ZROOTW(JL,JK,JTILE)=ZROOTFR*(ZLIQ(JL,JK)-ZWPWP3D+ZEPSILONADD)
         ENDIF
         ZEXT(JL,JTILE)=ZEXT(JL,JTILE)+ZROOTW(JL,JK,JTILE)
       ENDDO
@@ -339,8 +374,36 @@ DO JL=KIDIA,KFDIA
 !    ENDIF
     ZMFAC = RMFACM3D(JL,1_JPIM)
     ZWCONS=RWCONSM3D(JL,1_JPIM)
-    ZDMAX=RDMAXM3D(JL,1_JPIM)
-    ZDMIN=RDMINM3D(JL,1_JPIM)
+    IF ( LEURBAN .AND. PCUR(JL) > 0.0_JPRB ) THEN
+! Blend in the urban Van Genuchten parameters (RURBALP/RURBCON/RURBLAM/
+! RURBSAT/RURBSRES), area-weighted by PCUR, matching the existing precedent
+! for RURBSAT in the VIC runoff capacity (ZWMK) below. ZMFAC has no urban
+! counterpart in the namelist so it is left as the natural-soil value,
+! consistent with the rest of this file.
+      ZWSATM=(1.0_JPRB-PCUR(JL))*ZWSATM+PCUR(JL)*RURBSAT
+      ZWRESTM=(1.0_JPRB-PCUR(JL))*ZWRESTM+PCUR(JL)*RURBSRES
+      ZALPHA=(1.0_JPRB-PCUR(JL))*ZALPHA+PCUR(JL)*RURBALP
+      ZLAM=(1.0_JPRB-PCUR(JL))*ZLAM+PCUR(JL)*RURBLAM
+      ZWCONS=(1.0_JPRB-PCUR(JL))*ZWCONS+PCUR(JL)*RURBCON
+      ZWFAC_S=SIGN(MAX(ABS(ZWSATM-ZWRESTM),ZEPSILON),(ZWSATM-ZWRESTM))
+      ZWMAX=.999_JPRB*ZWSATM
+      ZSEMAX=(ZWMAX-ZWRESTM)/ZWFAC_S
+      ZDMAX_D=(ZSEMAX**(ZLAM-(1._JPRB/ZMFAC))) &
+ &         *(((1._JPRB-(ZSEMAX**(1._JPRB/ZMFAC)))**(ZMFAC)) &
+ &         + ((1._JPRB-(ZSEMAX**(1._JPRB/ZMFAC)))**(-ZMFAC))-2._JPRB)
+      ZWMIN=1.001_JPRB*ZWRESTM
+      ZSEMIN=(ZWMIN-ZWRESTM)/ZWFAC_S
+      ZDMIN_D=(ZSEMIN**(ZLAM-(1._JPRB/ZMFAC))) &
+ &         *(((1._JPRB-(ZSEMIN**(1._JPRB/ZMFAC)))**(ZMFAC)) &
+ &         + ((1._JPRB-(ZSEMIN**(1._JPRB/ZMFAC)))**(-ZMFAC))-2._JPRB)
+      ZDMAX=(((1._JPRB-ZMFAC)*ZWCONS)/ &
+ &        (ZALPHA*ZMFAC*ZWFAC_S)) * REAL(ZDMAX_D,JPRB)
+      ZDMIN=(((1._JPRB-ZMFAC)*ZWCONS)/ &
+ &        (ZALPHA*ZMFAC*ZWFAC_S)) * REAL(ZDMIN_D,JPRB)
+    ELSE
+      ZDMAX=RDMAXM3D(JL,1_JPIM)
+      ZDMIN=RDMINM3D(JL,1_JPIM)
+    ENDIF
 !    ZWFAC_S=SIGN(MAX(ABS(ZWSATM-ZWRESTM),ZEPSILON),(ZWSATM-ZWRESTM))
 !    ZWMAX=.999_JPRB*ZWSATM
 !    ZSEMAX =(ZWMAX-ZWRESTM)/ZWFAC_S
@@ -361,7 +424,7 @@ DO JL=KIDIA,KFDIA
 ! &        (ZALPHA*ZMFAC*ZWFAC_S)) * REAL(ZDMIN_D,JPRB)
  
     ZW=MAX(MAX(PWSAM1M(JL,1),PWSAM1M(JL,2)),&
-     & MERGE(MAX(RWPWPM3D(JL,1_JPIM),ZWRESTM),ZWRESTM,YDSOIL%LEWPFLOOR))
+     & MERGE(MAX(PSSDP3(JL,1_JPIM,SSDP3D_ID%NRWPWPM3D),ZWRESTM),ZWRESTM,YDSOIL%LEWPFLOOR))
     ZSE=(ZW-ZWRESTM)/(ZWSATM-ZWRESTM)
     ZWFAC=ZWSATM-ZWRESTM
     ZRMFAC=1./ZMFAC
@@ -389,7 +452,7 @@ DO JL=KIDIA,KFDIA
 ! NOTE ZK = 0 for frozen soil, unless floored at the wilting-point
 ! conductivity by LEFRZFLOOR (same rationale as LEWPFLOOR, see yos_soil.F90)
       IF (YDSOIL%LEFRZFLOOR) THEN
-        ZSEWP=(MAX(RWPWPM3D(JL,1_JPIM),1.001_JPRB*ZWRESTM)-ZWRESTM)/(ZWSATM-ZWRESTM)
+        ZSEWP=(MAX(PSSDP3(JL,1_JPIM,SSDP3D_ID%NRWPWPM3D),1.001_JPRB*ZWRESTM)-ZWRESTM)/(ZWSATM-ZWRESTM)
         ZKWPFLOOR=ZWCONS*ZSEWP**ZLAM* &
  &      (1.0_JPRB-((1.0_JPRB-(ZSEWP**ZRMFAC))**ZMFAC))**2.0_JPRB
         ZK=MAX(ZFF*0.0_JPRB+(1.0_JPRB-ZFF)*ZK, ZKWPFLOOR)
@@ -398,6 +461,18 @@ DO JL=KIDIA,KFDIA
       ENDIF
     ENDIF
 !
+
+    IF (LEIRRIGATION) THEN
+!         CALCULATE OPTIMAL IRRIGATION FLUX BASED ON DEMAND
+!          ---------------------------------------------------
+        PIRFL(JL)=MAX(0.0_JPRB, -1.0_JPRB*(PEVAPMU(JL)-PEVAPTI(JL,4)))
+        PIRFL(JL)=PIRFL(JL)*MAX(0.0_JPRB, PIRFR(JL)) !multiply by fraction of irrigation
+! further rules inspired by CLM https://doi.org/10.1029/2022MS003074
+! and ORCHIDEE https://egusphere.copernicus.org/preprints/2025/egusphere-2025-2491/egusphere-2025-2491.pdf
+    ELSE
+        PIRFL(JL)=0.0_JPRB
+    ENDIF
+
     IF (LESSRO) THEN
 
 !          SURFACE RUNOFF DUE TO VARIABLE INFILTRATION CAPACITY (VIC)
@@ -423,14 +498,14 @@ DO JL=KIDIA,KFDIA
         ZW=0.0_JPRB
         ZWMAX=0.0_JPRB
         DO JK=1,KLEVS
-          ZWK=MAX(0.0_JPRB,(PWSAM1M(JL,JK)-RWPWPM3D(JL,JK)))*(1.0_JPRB-ZF(JL,JK))+RWPWPM3D(JL,JK)
+! Wilting point weighted by urban cover like ZWSATM, so that the capacity always exceeds it.
+          ZWPU=PSSDP3(JL,JK,SSDP3D_ID%NRWPWPM3D)
+          IF ( LEURBAN ) ZWPU=(1.0_JPRB-PCUR(JL))*ZWPU+PCUR(JL)*RURBSRES
+          ZWK=MAX(0.0_JPRB,(PWSAM1M(JL,JK)-ZWPU))*(1.0_JPRB-ZF(JL,JK))+ZWPU
           ZW=ZW+ZFRK(JL,JK)*ZWK*RDAW(JK)                              !Units m
-          ZWMK=((ZWSATM-RWPWPM3D(JL,JK))*(1.-ZF(JL,JK))+RWPWPM3D(JL,JK))
-          IF ( LEURBAN ) THEN
-           ZWMK=(((1.0_JPRB-PCUR(JL))*ZWSATM + PCUR(JL)*RURBSAT &
-             & -RWPWPM3D(JL,JK))*(1.-ZF(JL,JK))+RWPWPM3D(JL,JK))
-          ENDIF
-          ZWMAX=ZWMAX+ZFRK(JL,JK)*ZWMK*RDAW(JK)                          !Units m
+! RURBSAT is already blended into ZWSATM above; blending it again would count it twice.
+          ZWMK=(ZWSATM-ZWPU)*(1.0_JPRB-ZF(JL,JK))+ZWPU
+          ZWMAX=ZWMAX+ZFRK(JL,JK)*ZWMK*RDAW(JK)                       !Units m
         ENDDO
 
         ZCONW1=ZWMAX*ZB1
@@ -484,8 +559,8 @@ DO JL=KIDIA,KFDIA
       ZROT=ZROL+ZROC
     ENDIF
 
-!  Contribution of throughfall, melting, and runoff to the r.h.s.
-    ZWSFL=PTSFL(JL)+PMSN(JL)+PTSFC(JL)-ZROT
+!  Contribution of throughfall, melting, irrigation and runoff to the r.h.s.
+    ZWSFL=PTSFL(JL)+PMSN(JL)+PTSFC(JL)+PIRFL(JL)-ZROT
 
 !*             TILE CONTRIBUTIONS
 !              ------------------
@@ -539,6 +614,7 @@ DO JL=KIDIA,KFDIA
     PCFW(JL,1)=0.0_JPRB
     PRHSW(JL,1)=0.0_JPRB
     PROS(JL)=0.0_JPRB
+    PIRFL(JL)=0.0_JPRB
     PSAWGFL(JL,1)=0.0_JPRB
     ZSAWEXT(JL,1)=0.0_JPRB
   ENDIF
@@ -565,26 +641,36 @@ DO JK=2,KLEVS_WB
 !      ENDIF
       ZMFAC = RMFACM3D(JL,JK)
       ZWCONS=RWCONSM3D(JL,JK)
-!      ZWFAC_S=SIGN(MAX(ABS(ZWSATM-ZWRESTM),ZEPSILON),(ZWSATM-ZWRESTM))
-!      ZWMAX=.999_JPRB*ZWSATM  
-!      ZSEMAX =(ZWMAX-ZWRESTM)/ZWFAC_S  
-!      ZDMAX_D=(ZSEMAX**(ZLAM-(1._JPRB/ZMFAC))) &
-! &         *(((1._JPRB-(ZSEMAX**(1._JPRB/ZMFAC)))**(ZMFAC)) &
-! &         + ((1._JPRB-(ZSEMAX**(1._JPRB/ZMFAC)))**(-ZMFAC))-2._JPRB)
-!      ZWMIN=1.001_JPRB*ZWRESTM   
-!      ZSEMIN=(ZWMIN-ZWRESTM)/ZWFAC_S 
-!      ZDMIN_D= (ZSEMIN**(ZLAM-(1._JPRB/ZMFAC))) &
-! &         *(((1._JPRB-(ZSEMIN**(1._JPRB/ZMFAC)))**(ZMFAC)) &
-! &         + ((1._JPRB-(ZSEMIN**(1._JPRB/ZMFAC)))**(-ZMFAC))-2._JPRB)
- 
-!      ZDMAX= (((1._JPRB-ZMFAC)*ZWCONS)/ &
-! &        (ZALPHA*ZMFAC*ZWFAC_S)) * REAL(ZDMAX_D,JPRB)
-
-!      ZDMIN= (((1._JPRB-ZMFAC)*ZWCONS)/ &
-! &        (ZALPHA*ZMFAC*ZWFAC_S)) * REAL(ZDMIN_D,JPRB)
-      ZDMAX=RDMAXM3D(JL,JK)
-      ZDMIN=RDMINM3D(JL,JK) 
-      ZWFLOOR=MERGE(MAX(RWPWPM3D(JL,JK),ZWRESTM),ZWRESTM,YDSOIL%LEWPFLOOR)
+      IF ( LEURBAN .AND. PCUR(JL) > 0.0_JPRB ) THEN
+! Same urban Van Genuchten blend as the top-layer (JK=1) section above --
+! replaces the old ad-hoc "Test value for Urban" hack further below, which
+! only touched the ZW<=ZWRESTM branch's ZD with a hardcoded 1.e-4 constant
+! instead of the calibrated RURBCON/RURBALP/RURBLAM/RURBSRES parameters.
+        ZWSATM=(1.0_JPRB-PCUR(JL))*ZWSATM+PCUR(JL)*RURBSAT
+        ZWRESTM=(1.0_JPRB-PCUR(JL))*ZWRESTM+PCUR(JL)*RURBSRES
+        ZALPHA=(1.0_JPRB-PCUR(JL))*ZALPHA+PCUR(JL)*RURBALP
+        ZLAM=(1.0_JPRB-PCUR(JL))*ZLAM+PCUR(JL)*RURBLAM
+        ZWCONS=(1.0_JPRB-PCUR(JL))*ZWCONS+PCUR(JL)*RURBCON
+        ZWFAC_S=SIGN(MAX(ABS(ZWSATM-ZWRESTM),ZEPSILON),(ZWSATM-ZWRESTM))
+        ZWMAX=.999_JPRB*ZWSATM
+        ZSEMAX=(ZWMAX-ZWRESTM)/ZWFAC_S
+        ZDMAX_D=(ZSEMAX**(ZLAM-(1._JPRB/ZMFAC))) &
+ &         *(((1._JPRB-(ZSEMAX**(1._JPRB/ZMFAC)))**(ZMFAC)) &
+ &         + ((1._JPRB-(ZSEMAX**(1._JPRB/ZMFAC)))**(-ZMFAC))-2._JPRB)
+        ZWMIN=1.001_JPRB*ZWRESTM
+        ZSEMIN=(ZWMIN-ZWRESTM)/ZWFAC_S
+        ZDMIN_D=(ZSEMIN**(ZLAM-(1._JPRB/ZMFAC))) &
+ &         *(((1._JPRB-(ZSEMIN**(1._JPRB/ZMFAC)))**(ZMFAC)) &
+ &         + ((1._JPRB-(ZSEMIN**(1._JPRB/ZMFAC)))**(-ZMFAC))-2._JPRB)
+        ZDMAX=(((1._JPRB-ZMFAC)*ZWCONS)/ &
+ &        (ZALPHA*ZMFAC*ZWFAC_S)) * REAL(ZDMAX_D,JPRB)
+        ZDMIN=(((1._JPRB-ZMFAC)*ZWCONS)/ &
+ &        (ZALPHA*ZMFAC*ZWFAC_S)) * REAL(ZDMIN_D,JPRB)
+      ELSE
+        ZDMAX=RDMAXM3D(JL,JK)
+        ZDMIN=RDMINM3D(JL,JK)
+      ENDIF
+      ZWFLOOR=MERGE(MAX(PSSDP3(JL,JK,SSDP3D_ID%NRWPWPM3D),ZWRESTM),ZWRESTM,YDSOIL%LEWPFLOOR)
       IF (JK < KLEVS_WB) THEN
         ZW=MAX(MAX(PWSAM1M(JL,JK),PWSAM1M(JL,JK+1)),ZWFLOOR)
         ZW = MIN(ZW, ZWSATM)
@@ -596,9 +682,6 @@ DO JK=2,KLEVS_WB
       ZRMFAC=1./ZMFAC
       IF (ZW.LE.(1.001*ZWRESTM)) THEN
       ZD=ZDMIN
-      IF ( LEURBAN ) THEN
-       ZD=ZDMIN    * (1.0_JPRB-PCUR(JL))  + (PCUR(JL)*1.e-4_JPRD) !Test value for Urban
-      ENDIF
         ZK=0.0_JPRB
       ELSEIF ((ZW.GT.(1.001_JPRB*ZWRESTM)).AND.(ZW.LE.(0.999_JPRB*ZWSATM))) THEN
         ZKD=ZWCONS*ZSE**ZLAM* &
@@ -658,7 +741,7 @@ DO JK=2,KLEVS_WB
         ENDIF
         ZFFM=MIN(ZF(JL,JK-1),ZF(JL,JK))
         IF (YDSOIL%LEFRZFLOOR) THEN
-          ZSEWP=(MAX(RWPWPM3D(JL,JK),1.001_JPRB*ZWRESTM)-ZWRESTM)/(ZWSATM-ZWRESTM)
+          ZSEWP=(MAX(PSSDP3(JL,JK,SSDP3D_ID%NRWPWPM3D),1.001_JPRB*ZWRESTM)-ZWRESTM)/(ZWSATM-ZWRESTM)
           ZKWPFLOOR=ZWCONS*ZSEWP**ZLAM* &
  &        (1.0_JPRB-((1.0_JPRB-(ZSEWP**ZRMFAC))**ZMFAC))**2.0_JPRB
           ZK=MAX(ZFF*0.0_JPRB+(1.0_JPRB-ZFF)*ZK, ZKWPFLOOR)
@@ -782,6 +865,5 @@ ENDIF
 
 END ASSOCIATE
 IF (LHOOK) CALL DR_HOOK('SRFWEXC_VG_MOD:SRFWEXC_VG',1,ZHOOK_HANDLE)
-
 END SUBROUTINE SRFWEXC_VG
 END MODULE SRFWEXC_VG_MOD

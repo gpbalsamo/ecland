@@ -53,6 +53,7 @@ LOGICAL :: LMFTRAC
 LOGICAL :: LERAIN
 LOGICAL :: LEVGEN
 LOGICAL :: LESSRO
+LOGICAL :: LEIRRIGATION
 INTEGER(KIND=JPIM) :: NALBEDOSCHEME
 INTEGER(KIND=JPIM) :: NEMISSSCHEME
 LOGICAL :: LEMWAVE
@@ -102,6 +103,7 @@ CHARACTER(LEN=8), DIMENSION(NBVOC_EMIS_DEFAULT) :: BVOC_NAMES ! Names of BVOC em
 INTEGER(KIND=JPIM), PARAMETER :: DELTA_DAY_LAI_EMIS_BVOC=10 ! default days historic LAI info
 LOGICAL :: LESSDP_CALIB ! Activate calibration of Surface Spatially Distributed Parameters
 INTEGER (KIND=JPIM) :: NCWS ! Number of layers to merge at the end for the soil water profile (for > 4layers)
+
 !
 !     REFERENCE.
 !     ----------
@@ -121,6 +123,7 @@ INTEGER (KIND=JPIM) :: NCWS ! Number of layers to merge at the end for the soil 
 !     A. Agusti-Panareda ECMWF 18-11-2020 Include LEAIRCO2COUP (use variable air CO2 in photosynthesis)
 !     A. Agusti-Panareda ECMWF 02-06-2021 Include photosynthesis parameters that are optimized with observations
 !     I. Ayan-Miguez June 2023 Include LESSDP_CALIB (activate calibrated surface spatially distributed parameters)
+!     G. Balsamo   ECMWF   08-01-2006  Include Irrigation LEIRRIGATION
 !     ------------------------------------------------------------------
 
 !  NAME     TYPE     PURPOSE
@@ -142,6 +145,7 @@ INTEGER (KIND=JPIM) :: NCWS ! Number of layers to merge at the end for the soil 
 ! LESURF : LOGICAL : TURN THE INTERACTIVE SURFACE PROCESSES ON
 ! LEVGEN : LOGICAL : TURN THE VAN GENUCHTEN HYDROLOGY ON
 ! LESSRO : LOGICAL : TURN THE SUB-GRID SURFACE RUNOFF ON
+! LEIRRIGATION : LOGICAL : TURN THE IRRIGATION ON
 ! LEVDIF : LOGICAL : TURN THE VERTICAL DIFFUSION ON
 ! LEO3CH : LOGICAL : TURN THE O3 CHEMISTRY ON (for EC prog. ozone)
 ! LNEEONLINE: LOGICAL: USE ON-LINE CTESSEL IF TRUE 
@@ -177,4 +181,7 @@ INTEGER (KIND=JPIM) :: NCWS ! Number of layers to merge at the end for the soil 
 ! LBVOC_EMIS: Logical: IF TRUE compute online BVOC emis
 
 !     -----------------------------------------------------------------
+
+!$acc declare create(LEFLAKE, LESNML, LEURBAN, LVDFTRAC, LBLEND)
+
 END MODULE YOEPHY
