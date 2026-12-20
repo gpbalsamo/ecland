@@ -1,4 +1,5 @@
 MODULE FLAKEENE_MOD
+IMPLICIT NONE
 CONTAINS
 SUBROUTINE FLAKEENE                                                      &
   &  (KIDIA           , KFDIA             , KLON                  ,      &
@@ -52,8 +53,8 @@ SUBROUTINE FLAKEENE                                                      &
 !  Set lake shape factor to constant 0.65 value for safety (instability issues)
 ! 1.03       11.11.2010     G. Balsamo 
 !  Fixes for coupled atmospheric runs
-
-! 17.12.2015  F. Vana       Support for single precision
+!            17.12.2015     F. Vana
+!  Support for single precision
 !  M. Kelbling and S. Thober (UFZ) 11/6/2020 use of parameter values defined in namelist
 ! 26.02.2025  T. Stockdale  Faster evolution of shape factor plus second-law constraints
 
@@ -74,7 +75,6 @@ USE YOS_FLAKE, ONLY : TFLAKE
 
 !==============================================================================
 
-IMPLICIT NONE
 
 !==============================================================================
 !
@@ -847,6 +847,5 @@ ENDDO MAIN_LOOP
 
 END ASSOCIATE
 IF (LHOOK) CALL DR_HOOK('FLAKEENE_MOD:FLAKEENE',1,ZHOOK_HANDLE)
-
 END SUBROUTINE FLAKEENE
 END MODULE FLAKEENE_MOD

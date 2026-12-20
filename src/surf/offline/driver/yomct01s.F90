@@ -20,7 +20,7 @@ SAVE
 ! LNF     : .T. = start, .F. = restart
 ! LMPLOT  : .T. = plotting requested
 ! NFRPLT  : plotting frequency
-! NCYCLE  : number of the experiment
+! NOSMCYCLE: number of the experiment
 ! CNMEXP  : name of the experiment
 !           An experiment is identified by its name (16 characters)
 !           and its cycle (typically same experiment but without a bug)
@@ -52,6 +52,8 @@ SAVE
 ! REXTZ0M : externally supplied roughness length for momentum [m]
 ! REXTZ0H : externally supplied roughness length for heat [m]
 
+!========== GPU offload switches ==============================================
+! LON_GPU : Offload timestep computations to GPU
 
 
 INTEGER(KIND=JPIM), PARAMETER :: JPNPST=240
@@ -61,7 +63,7 @@ INTEGER(KIND=JPIM) :: NHISTS(0:JPNPST)
 CHARACTER*16 CNMEXP
 
 INTEGER(KIND=JPIM) :: NFRPLT
-INTEGER(KIND=JPIM) :: NCYCLE
+INTEGER(KIND=JPIM) :: NOSMCYCLE
 INTEGER(KIND=JPIM) :: NSTART
 INTEGER(KIND=JPIM) :: NSTOP
 INTEGER(KIND=JPIM) :: NFRPOS
@@ -77,6 +79,9 @@ REAL(KIND=JPRB) :: REXTLHF
 LOGICAL :: LROUGH
 REAL(KIND=JPRB) :: REXTZ0M
 REAL(KIND=JPRB) :: REXTZ0H
+
+! * GPU offload
+LOGICAL :: LON_GPU
 
 !     ------------------------------------------------------------------
 END MODULE YOMCT01S

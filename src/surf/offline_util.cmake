@@ -32,11 +32,21 @@ foreach(program IN ITEMS
   ecbuild_add_executable(TARGET ${PROJECT_NAME}-${program}
     SOURCES offline/util/${program}.F90
     OBJECTS ${PROJECT_NAME}_offline_util_objs
-    LIBS NetCDF::NetCDF_Fortran eccodes_f90)
+    LIBS NetCDF::NetCDF_Fortran eccodes_f90
+    LINKER_LANGUAGE Fortran
+  )
   ecbuild_target_fortran_module_directory(
       TARGET ${PROJECT_NAME}-${program}
       MODULE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/module/offline_util
   )
+
+  if( HAVE_DOUBLE_PRECISION AND DEFINED autopromotion_flags)
+    set_source_files_properties(
+        offline/util/create_init_clim.F90
+        offline/util/conv_forcing.F90
+        PROPERTIES COMPILE_OPTIONS "${autopromotion_flags}" 
+    )
+  endif()
   
 endforeach()
 
