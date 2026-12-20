@@ -19,7 +19,6 @@ ecbuild_generate_fortran_interfaces(
 
 list(APPEND offline_driver_src
     buffer_utils.F90
-    callpar1s.F90
     cnt01s.F90
     cnt21s.F90
     cnt31s.F90
@@ -68,7 +67,10 @@ list(APPEND offline_driver_src
     suphec.F90
     surdi.F90
     surdi1s.F90
+    surfbc_layer.F90
+    surfrad_layer.F90
     surip.F90
+    surftstp_layer.F90
     suswn.F90
     suvdf.F90
     suvdfs.F90
@@ -79,6 +81,7 @@ list(APPEND offline_driver_src
     vdfdifh1s.F90
     vdfdifm1s.F90
     vdfincr.F90
+    vdfmain1s_layer.F90
     vdfmain1s.F90
     wrtclim.F90
     wrtd1s.F90
@@ -133,7 +136,9 @@ list(TRANSFORM offline_driver_src PREPEND offline/driver/)
 
 foreach( prec sp dp )
   if( HAVE_${prec} )
-    ecbuild_add_executable(TARGET ${PROJECT_NAME}-master-${prec}
+    string(TOUPPER "${prec}" PREC)
+
+    ecbuild_add_executable(TARGET ${PROJECT_NAME}-master-${PREC}
       SOURCES offline/master1s.F90
               ${offline_driver_src}
       INCLUDES
@@ -145,11 +150,13 @@ foreach( prec sp dp )
         fiat parkind_${prec}
         field_api_${prec}
         ${OpenMP_Fortran_LIBRARIES}
+        ${ECLAND_ACC_Fortran_LIBRARIES}
         NetCDF::NetCDF_Fortran
       DEFINITIONS UseMPI_CMF
+      LINKER_LANGUAGE Fortran
     )
     ecbuild_target_fortran_module_directory(
-        TARGET ${PROJECT_NAME}-master-${prec}
+        TARGET ${PROJECT_NAME}-master-${PREC}
         MODULE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/module/offline_driver_${prec}
     )
   endif()

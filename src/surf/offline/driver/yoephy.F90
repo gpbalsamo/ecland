@@ -103,6 +103,7 @@ CHARACTER(LEN=8), DIMENSION(NBVOC_EMIS_DEFAULT) :: BVOC_NAMES ! Names of BVOC em
 INTEGER(KIND=JPIM), PARAMETER :: DELTA_DAY_LAI_EMIS_BVOC=10 ! default days historic LAI info
 LOGICAL :: LESSDP_CALIB ! Activate calibration of Surface Spatially Distributed Parameters
 INTEGER (KIND=JPIM) :: NCWS ! Number of layers to merge at the end for the soil water profile (for > 4layers)
+
 !
 !     REFERENCE.
 !     ----------
@@ -180,4 +181,7 @@ INTEGER (KIND=JPIM) :: NCWS ! Number of layers to merge at the end for the soil 
 ! LBVOC_EMIS: Logical: IF TRUE compute online BVOC emis
 
 !     -----------------------------------------------------------------
+
+!$acc declare create(LEFLAKE, LESNML, LEURBAN, LVDFTRAC, LBLEND)
+
 END MODULE YOEPHY
