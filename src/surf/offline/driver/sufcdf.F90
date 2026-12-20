@@ -246,6 +246,29 @@ WRITE(NULOUT,*)'DTIMFC  = ',DTIMFC
 WRITE(NULOUT,*)'DIMFORC  = ',DIMFORC
 
 
+!* ecWAM coupling: optional wave-model Charnock parameters in the wind file.
+!  "Charnock" (momentum) and "CharnockHQ" (heat and moisture). When a variable
+!  is absent the constant used before this change is kept, and DTFORC passes
+!  that constant through without interpolation (bit-identical to before).
+!  Checked here for both ways of reading: the LOADIAB branch below and RELOAD_FORC1S.
+LCHNKF=.FALSE.
+LCHNKHQF=.FALSE.
+NCID = NCOPN(CFORCU, NCNOWRIT, IERR)
+IF( IERR == 0 ) THEN
+  CALL NCINQ(NCID, IDUM1, NVARS, IDUM2, IDUM3, IERR)
+  DO IVAR=1,NVARS
+    CALL NCVINQ(NCID,IVAR,CNAME,IDUM1,IDUM2,&
+       &     IDUMAR,IDUM3,IERR)
+    IF(TRIM(CNAME).EQ.'Charnock')   LCHNKF=.TRUE.
+    IF(TRIM(CNAME).EQ.'CharnockHQ') LCHNKHQF=.TRUE.
+  ENDDO
+ENDIF
+CALL NCCLOS(NCID,IERR)
+CHFI(:,:)=0.018_JPRB
+CHHQFI(:,:)=0.006_JPRB
+IF (.NOT.LCHNKF)   WRITE(NULOUT,*) " Charnock NOT PRESENT in forcing, constant 0.018 used"
+IF (.NOT.LCHNKHQF) WRITE(NULOUT,*) " CharnockHQ NOT PRESENT in forcing, constant 0.006 used"
+
 IF (LOADIAB) THEN
 ! LOADIAB=.TRUE. is rare (the guard above already ensures NFORCWINDOW=0
 ! whenever it's set) and its own adiabatic-height correction below is
@@ -474,24 +497,7 @@ ELSE
   S30FI_C(:,1:NSTPFC)=0.0_JPRB
 ENDIF
 
-!* ecWAM coupling: optional wave-model Charnock parameters in the wind file.
-!  "Charnock" (momentum) and "CharnockHQ" (heat and moisture). When a variable
-!  is absent the constant used before this change is kept, and DTFORC passes
-!  that constant through without interpolation (bit-identical to before).
-LCHNKF=.FALSE.
-LCHNKHQF=.FALSE.
-NCID = NCOPN(CFORCU, NCNOWRIT, IERR)
-IF( IERR == 0 ) THEN
-  CALL NCINQ(NCID, IDUM1, NVARS, IDUM2, IDUM3, IERR)
-  DO IVAR=1,NVARS
-    CALL NCVINQ(NCID,IVAR,CNAME,IDUM1,IDUM2,&
-       &     IDUMAR,IDUM3,IERR)
-    IF(TRIM(CNAME).EQ.'Charnock')   LCHNKF=.TRUE.
-    IF(TRIM(CNAME).EQ.'CharnockHQ') LCHNKHQF=.TRUE.
-  ENDDO
-ENDIF
-CALL NCCLOS(NCID,IERR)
-
+!* ecWAM coupling: Charnock parameters (presence checked at the top)
 IF (LCHNKF) THEN
   CNAME='Charnock'
   CALL RDFVAR(CFORCU,CNAME,CHFI)
@@ -501,9 +507,6 @@ IF (LCHNKF) THEN
     WRITE(NULOUT,*) " CHARNOCK <= 0 IN FORCING, ABORT"
     CALL ABOR1('SUFCDF: Charnock <= 0')
   ENDIF
-ELSE
-  WRITE(NULOUT,*) " Charnock NOT PRESENT in forcing, constant 0.018 used"
-  CHFI(:,:)=0.018_JPRB
 ENDIF
 IF (LCHNKHQF) THEN
   CNAME='CharnockHQ'
@@ -514,9 +517,6 @@ IF (LCHNKHQF) THEN
     WRITE(NULOUT,*) " CHARNOCKHQ <= 0 IN FORCING, ABORT"
     CALL ABOR1('SUFCDF: CharnockHQ <= 0')
   ENDIF
-ELSE
-  WRITE(NULOUT,*) " CharnockHQ NOT PRESENT in forcing, constant 0.006 used"
-  CHHQFI(:,:)=0.006_JPRB
 ENDIF
 
 !Convert atmospheric CO2 from ppm to kg/kg
